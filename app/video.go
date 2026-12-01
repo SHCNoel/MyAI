@@ -401,25 +401,32 @@ func schriftName() string {
 func schreibeASS(pfad string, w, h int, hoch bool, titel string, woerter []Wort, szenenStart []float64, proZeile int) error {
 	fs, ol, mv, tfs, tmv := 50, 4, 60, 62, 46
 	if hoch {
-		fs, ol, mv, tfs, tmv = 70, 5, 330, 76, 210
+		fs, ol, mv, tfs, tmv = 62, 5, 330, 64, 200
 	}
 	name := schriftName()
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n", w, h)
+	fmt.Fprintf(&sb, "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n", w, h)
 	sb.WriteString("[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
-	fmt.Fprintf(&sb, "Style: Wort,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00101010,&H78000000,-1,0,0,0,100,100,0,0,1,%d,2,2,50,50,%d,1\n", name, fs, ol, mv)
-	fmt.Fprintf(&sb, "Style: Titel,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00101010,&H96000000,-1,0,0,0,100,100,0,0,1,%d,3,8,60,60,%d,1\n\n", name, tfs, ol+1, tmv)
+	fmt.Fprintf(&sb, "Style: Wort,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00101010,&H78000000,-1,0,0,0,100,100,0,0,1,%d,2,2,%d,%d,%d,1\n", name, fs, ol, w/14, w/14, mv)
+	fmt.Fprintf(&sb, "Style: Titel,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00101010,&H96000000,-1,0,0,0,100,100,0,0,1,%d,3,8,%d,%d,%d,1\n\n", name, tfs, ol+1, w/12, w/12, tmv)
 	sb.WriteString("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
 	if strings.TrimSpace(titel) != "" {
 		fmt.Fprintf(&sb, "Dialogue: 1,%s,%s,Titel,,0,0,0,,{\\fad(250,450)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}%s\n", assZeit(0.1), assZeit(2.9), assText(titel))
 	}
-	for _, g := range gruppiere(woerter, szenenStart, proZeile) {
+	gruppen := gruppiere(woerter, szenenStart, proZeile)
+	for gi, g := range gruppen {
 		for j, wo := range g.woerter {
 			ende := wo.Start + wo.Dauer
 			if j < len(g.woerter)-1 {
 				ende = g.woerter[j+1].Start
 			} else {
 				ende += 0.12
+				if gi < len(gruppen)-1 && ende > gruppen[gi+1].woerter[0].Start {
+					ende = gruppen[gi+1].woerter[0].Start // nie zwei Untertitel gleichzeitig
+				}
+			}
+			if ende <= wo.Start {
+				ende = wo.Start + 0.05
 			}
 			var t strings.Builder
 			if j == 0 {
