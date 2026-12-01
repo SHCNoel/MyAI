@@ -1,0 +1,8 @@
+*.exe
+app/kistudio
+app/ausgabe/
+app/verlauf/
+app/gedaechtnis/
+app/tools/
+app/config.json
+*_key.txt

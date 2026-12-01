@@ -1,0 +1,24 @@
+1 ICON "app.ico"
+1 VERSIONINFO
+FILEVERSION 6,0,0,0
+PRODUCTVERSION 6,0,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040704B0"
+    BEGIN
+      VALUE "CompanyName", "KI-Studio"
+      VALUE "FileDescription", "KI-Studio"
+      VALUE "FileVersion", "6.0"
+      VALUE "ProductName", "KI-Studio"
+      VALUE "ProductVersion", "6.0"
+      VALUE "OriginalFilename", "KI-Studio.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0407, 1200
+  END
+END
