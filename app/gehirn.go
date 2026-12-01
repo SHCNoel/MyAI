@@ -103,6 +103,41 @@ func frageStream(msgs []Msg, system string, maxTok int, teil func(string)) (stri
 	return txt, nil
 }
 
+// frageJSON fragt das Gehirn und zwingt die Antwort in ein festes JSON-Schema (zuverlässig auch bei kleinen Modellen).
+func frageJSON(msgs []Msg, system string, schema map[string]any, maxTok int, ziel any) error {
+	if err := ollamaStarten(); err != nil {
+		return err
+	}
+	alle := append([]Msg{{"system", system}}, msgs...)
+	a, err := httpAnfrage("POST", ollamaURL()+"/api/chat", nil, map[string]any{"model": cfg.OllamaModell, "messages": alle, "stream": false,
+		"think": false, "format": schema, "options": map[string]any{"num_predict": maxTok, "num_ctx": 8192, "temperature": 0.4}}, 15*time.Minute)
+	if err != nil {
+		return fmt.Errorf("Gehirn nicht erreichbar: %s", kurzerFehler(err))
+	}
+	if a.Status != 200 {
+		return fmt.Errorf("Gehirn-Fehler %d: %s", a.Status, kurz(string(a.Daten), 200))
+	}
+	var r struct{ Message struct{ Content string } }
+	if err := json.Unmarshal(a.Daten, &r); err != nil {
+		return err
+	}
+	txt := strings.TrimSpace(denkTeil.ReplaceAllString(r.Message.Content, ""))
+	if json.Unmarshal([]byte(txt), ziel) == nil {
+		return nil
+	}
+	return jsonAusText(txt, ziel)
+}
+
+func schemaObjekt(felder map[string]any, pflicht ...string) map[string]any {
+	return map[string]any{"type": "object", "properties": felder, "required": pflicht}
+}
+
+var (
+	sText  = map[string]any{"type": "string"}
+	sBool  = map[string]any{"type": "boolean"}
+	sListe = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+)
+
 // frage stellt eine Frage an das lokale Gehirn (ohne Live-Anzeige).
 func frage(msgs []Msg, system string, maxTok int) (string, error) {
 	return frageStream(msgs, system, maxTok, nil)
@@ -164,15 +199,19 @@ Regeln:
 - Zahlen und Abkürzungen im gesprochenen Text ausschreiben.`, thema, sekunden, int(float64(sekunden)*2.3), n, stil, sprache)
 	system := baueSystem(videoSystem, thema, fakten)
 
+	schema := schemaObjekt(map[string]any{
+		"titel":    sText,
+		"bildstil": sText,
+		"szenen":   map[string]any{"type": "array", "items": schemaObjekt(map[string]any{"text": sText, "bild": sText}, "text", "bild")},
+	}, "titel", "bildstil", "szenen")
 	var letzter error
 	for v := 0; v < 3; v++ {
-		txt, err := frageText(prompt, system, 6000)
-		if err != nil {
-			return Script{}, err
-		}
 		var s Script
-		if err := jsonAusText(txt, &s); err != nil {
+		if err := frageJSON([]Msg{{"user", prompt}}, system, schema, 6000, &s); err != nil {
 			letzter = err
+			if strings.Contains(err.Error(), "nicht erreichbar") || strings.Contains(err.Error(), "eingerichtet") {
+				return Script{}, err
+			}
 			continue
 		}
 		var gut []Szene
@@ -198,17 +237,15 @@ Regeln:
 }
 
 func bildPromptVerbessern(beschreibung string) string {
-	txt, err := frageText("Mach daraus einen einzigen, sehr detaillierten englischen Prompt für einen KI-Bildgenerator "+
-		"(Motiv, Stil, Licht, Kamera, Details). Antworte NUR mit dem Prompt, ohne Anführungszeichen:\n\n"+beschreibung,
-		"Du bist ein Experte für KI-Bild-Prompts.", 400)
-	if err != nil {
+	var r struct{ Prompt string }
+	err := frageJSON([]Msg{{"user", "Bildwunsch: " + beschreibung + "\n\nSchreib daraus einen Prompt für einen KI-Bildgenerator: auf ENGLISCH, " +
+		"höchstens 40 Wörter, kommagetrennte Stichworte (Motiv, Umgebung, Licht, Stil, Kamera), z.B. \"red fox in snowy forest, golden hour light, photorealistic, 85mm, detailed fur\"."}},
+		"Du bist ein Experte für KI-Bild-Prompts.", schemaObjekt(map[string]any{"prompt": sText}, "prompt"), 200, &r)
+	p := strings.TrimSpace(strings.Trim(r.Prompt, `"`))
+	if err != nil || p == "" {
 		return beschreibung
 	}
-	zeile := strings.Trim(strings.TrimSpace(strings.SplitN(txt, "\n", 2)[0]), `"`)
-	if zeile == "" {
-		return beschreibung
-	}
-	return kurz(zeile, 900)
+	return kurz(p, 400)
 }
 
 const persona = "Du bist „MyAI“, die eigene KI des Nutzers. Du läufst komplett lokal auf seinem PC – ohne fremde KI-Dienste. " +

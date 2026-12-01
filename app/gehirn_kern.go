@@ -73,6 +73,17 @@ func artName(a string) string {
 
 var lernWoerter = []string{"lern", "merk", "speicher", "lies", "schau dir", "anschauen", "study", "learn"}
 
+func groessterCodeblock(t string) string {
+	bloecke := codeBlock.FindAllStringSubmatch(t, -1)
+	bester := ""
+	for _, b := range bloecke {
+		if len(b[2]) > len(bester) {
+			bester = b[2]
+		}
+	}
+	return bester
+}
+
 func enthaeltEins(s string, liste []string) bool {
 	l := strings.ToLower(s)
 	for _, w := range liste {
@@ -215,8 +226,9 @@ func denke(art string, verlauf []Msg, recherche string, anhaenge []Anhang, log L
 				"Sonst antworte mit der KOMPLETTEN verbesserten Antwort im gleichen Format (Erklärung, ein Codeblock, Einfüge-Hinweis)."})
 		if besser, err := frage(pruef, baueSystem(codeSystem, nachricht), maxTok); err == nil {
 			b := strings.TrimSpace(besser)
-			if !strings.HasPrefix(strings.ToUpper(b), "OK") && strings.Contains(b, "```") && len(b) > len(txt)/2 {
-				txt = b
+			alt, neu := groessterCodeblock(txt), groessterCodeblock(b)
+			if !strings.HasPrefix(strings.ToUpper(b), "OK") && neu != "" && alt != "" && len(neu) > len(alt)*6/10 && neu != alt {
+				txt = strings.Replace(txt, alt, neu, 1) // nur den Code austauschen, Erklärung bleibt
 				log("Fehler gefunden und verbessert")
 			} else {
 				log("Code ist in Ordnung")

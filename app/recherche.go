@@ -250,12 +250,12 @@ var unbrauchbar = []string{"youtube.com", "youtu.be", "facebook.com", "instagram
 // ---------------- Recherche ----------------
 
 func suchbegriffe(frage string) []string {
-	txt, err := frageRoh([]Msg{{"user", "Frage/Thema: " + frage + "\n\nGib 2 bis 3 kurze, gute Websuch-Anfragen (2-6 Wörter), um das zu recherchieren. " +
-		"Mische Deutsch und Englisch, wenn Englisch bessere Quellen liefert. Antworte NUR mit JSON: {\"suchen\":[\"...\",\"...\"]}"}},
-		"Du bist ein Recherche-Profi.", 200)
+	var r struct{ Suchen []string }
+	err := frageJSON([]Msg{{"user", "Frage/Thema: " + frage + "\n\nGib 2 bis 3 kurze, gute Websuch-Anfragen (2-6 Wörter), um das zu recherchieren. " +
+		"Mische Deutsch und Englisch, wenn Englisch bessere Quellen liefert."}},
+		"Du bist ein Recherche-Profi.", schemaObjekt(map[string]any{"suchen": sListe}, "suchen"), 200, &r)
 	if err == nil {
-		var r struct{ Suchen []string }
-		if jsonAusText(txt, &r) == nil {
+		{
 			var gut []string
 			for _, s := range r.Suchen {
 				if s = strings.TrimSpace(s); s != "" && len(gut) < 3 {

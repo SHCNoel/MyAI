@@ -398,14 +398,11 @@ func lerneAusNachricht(nachricht, antwort string) {
 		"NUR was der Nutzer selbst klar sagt. Nichts Erfundenes, keine einmaligen Fragen, keine Passwörter, Keys oder Zahlen von Konten. Nichts, was du schon weisst. " +
 		"Schreib jeden Punkt als kurzen Satz in der 3. Person (z.B. \"Der Nutzer heisst ...\"). " +
 		"Antworte NUR mit JSON: {\"merken\":[{\"text\":\"...\",\"art\":\"ich|vorliebe|projekt|korrektur\"}]} – wenn nichts: {\"merken\":[]}"
-	txt, err := frageRoh([]Msg{{"user", prompt}}, "Du bist das Gedächtnis eines Assistenten. Du bist sparsam und merkst dir nur Wichtiges.", 400)
-	if err != nil {
-		return
-	}
 	var r struct {
 		Merken []struct{ Text, Art string }
 	}
-	if jsonAusText(txt, &r) != nil {
+	if frageJSON([]Msg{{"user", prompt}}, "Du bist das Gedächtnis eines Assistenten. Du bist sparsam und merkst dir nur Wichtiges.",
+		schemaObjekt(map[string]any{"merken": map[string]any{"type": "array", "items": schemaObjekt(map[string]any{"text": sText, "art": sText}, "text", "art")}}, "merken"), 400, &r) != nil {
 		return
 	}
 	for i, m := range r.Merken {
@@ -444,11 +441,10 @@ func vergissPassendes(was string) []string {
 	for _, e := range alle {
 		fmt.Fprintf(&liste, "%s: %s\n", e.ID, e.Text)
 	}
-	txt, err := frageRoh([]Msg{{"user", "Erinnerungen:\n" + liste.String() + "\nDer Nutzer sagt: vergiss " + was +
-		"\n\nWelche Erinnerungen soll ich löschen? Antworte NUR mit JSON: {\"loeschen\":[\"id\"]}"}}, "Du verwaltest ein Gedächtnis.", 200)
 	var r struct{ Loeschen []string }
 	var weg []string
-	if err == nil && jsonAusText(txt, &r) == nil {
+	if frageJSON([]Msg{{"user", "Erinnerungen:\n" + liste.String() + "\nDer Nutzer sagt: vergiss " + was +
+		"\n\nWelche Erinnerungen (IDs) soll ich löschen?"}}, "Du verwaltest ein Gedächtnis.", schemaObjekt(map[string]any{"loeschen": sListe}, "loeschen"), 200, &r) == nil {
 		for _, id := range r.Loeschen {
 			for _, e := range alle {
 				if e.ID == id && erinnerungLoeschen(id) {

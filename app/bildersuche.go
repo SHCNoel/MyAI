@@ -137,9 +137,8 @@ func plane(nachricht, kontext string) Plan {
 		"3. bilder: Würden Fotos die Antwort besser machen? (Tiere, Orte, Gegenstände, Personen, Essen, Fahrzeuge, \"wie sieht ... aus\" = ja. Code, Mathe, Texte, Smalltalk = nein)\n" +
 		"4. bildsuche: Suchbegriff für die Fotos (Englisch, 1-4 Wörter).\n" +
 		"Antworte NUR mit JSON: {\"recherche\":true/false,\"suchen\":[\"...\"],\"bilder\":true/false,\"bildsuche\":\"...\"}"
-	if txt, err := frageRoh([]Msg{{"user", prompt}}, "Du planst knapp und genau.", 200); err == nil {
-		_ = jsonAusText(txt, &p)
-	}
+	_ = frageJSON([]Msg{{"user", prompt}}, "Du planst knapp und genau.",
+		schemaObjekt(map[string]any{"recherche": sBool, "suchen": sListe, "bilder": sBool, "bildsuche": sText}, "recherche", "suchen", "bilder", "bildsuche"), 200, &p)
 	p.Recherche = p.Recherche || heuristikRecherche
 	p.Bilder = p.Bilder || heuristikBild
 	if p.Bilder && strings.TrimSpace(p.Bildsuche) == "" {

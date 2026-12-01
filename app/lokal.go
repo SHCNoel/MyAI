@@ -459,12 +459,30 @@ func bilderEinrichten(log Logger) error {
 			}
 		}
 		_ = json.Unmarshal(a.Daten, &r)
+		var namen []string
+		for _, as := range r.Assets {
+			namen = append(namen, as.Name)
+		}
+		windows := func(n string) bool {
+			n = strings.ToLower(n)
+			return (strings.HasSuffix(n, ".zip")) && (strings.Contains(n, "win") || strings.Contains(n, "windows")) &&
+				(strings.Contains(n, "x64") || strings.Contains(n, "amd64") || strings.Contains(n, "x86_64")) && !strings.Contains(n, "arm")
+		}
+		gpuWort := []string{"cuda", "vulkan", "rocm", "hip", "sycl", "opencl", "metal", "cudart"}
 		suche := func(teile ...string) string {
 			for _, as := range r.Assets {
 				n := strings.ToLower(as.Name)
-				ok := strings.HasSuffix(n, ".zip")
+				ok := windows(n)
 				for _, t := range teile {
-					ok = ok && strings.Contains(n, t)
+					if t == "cpu" {
+						for _, g := range gpuWort {
+							if strings.Contains(n, g) {
+								ok = false
+							}
+						}
+					} else {
+						ok = ok && strings.Contains(n, t)
+					}
 				}
 				if ok {
 					return as.URL
@@ -473,12 +491,15 @@ func bilderEinrichten(log Logger) error {
 			return ""
 		}
 		if sdExe("cpu") == "" {
-			u := suche("win", "avx2", "x64")
+			u := suche("cpu", "avx2")
 			if u == "" {
-				u = suche("win", "avx", "x64")
+				u = suche("cpu", "avx")
 			}
 			if u == "" {
-				return errors.New("keine passende Windows-Version des Bild-Programms gefunden")
+				u = suche("cpu")
+			}
+			if u == "" {
+				return fmt.Errorf("keine passende Windows-Version des Bild-Programms gefunden (Dateien: %s)", strings.Join(namen, ", "))
 			}
 			log("Lade das Bild-Programm (CPU-Version) ...")
 			if err := ladeUndEntpacke(u, filepath.Join(sdDir(), "cpu"), log); err != nil {
@@ -486,7 +507,7 @@ func bilderEinrichten(log Logger) error {
 			}
 		}
 		if hardware().Grafik && sdExe("vulkan") == "" {
-			if u := suche("win", "vulkan", "x64"); u != "" {
+			if u := suche("vulkan"); u != "" {
 				log("Lade das Bild-Programm (Grafikkarten-Version) ...")
 				if err := ladeUndEntpacke(u, filepath.Join(sdDir(), "vulkan"), log); err != nil {
 					log("! Grafikkarten-Version ging nicht, nehme CPU-Version: " + kurzerFehler(err))
