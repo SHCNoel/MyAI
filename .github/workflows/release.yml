@@ -1,0 +1,46 @@
+name: Release
+
+# Neue Version veröffentlichen – aber nur, wenn der Selbsttest auf Windows bestanden ist.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Selbsttest auf Windows"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Version lesen
+        id: v
+        run: echo "version=$(grep -oP 'const VERSION = "\K[^"]+' app/main.go)" >> "$GITHUB_OUTPUT"
+      - name: Schon veröffentlicht?
+        id: da
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.v.outputs.version }}" >/dev/null 2>&1; then echo "ja=1" >> "$GITHUB_OUTPUT"; else echo "ja=0" >> "$GITHUB_OUTPUT"; fi
+      - name: Windows-App bauen
+        if: steps.da.outputs.ja == '0'
+        working-directory: app
+        run: GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../KI-Studio.exe .
+      - name: Veröffentlichen
+        if: steps.da.outputs.ja == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.v.outputs.version }}" KI-Studio.exe \
+            --target "${{ github.event.workflow_run.head_sha || github.sha }}" \
+            --title "MyAI ${{ steps.v.outputs.version }}" \
+            --notes "Neue Version von MyAI. Die App aktualisiert sich selbst."

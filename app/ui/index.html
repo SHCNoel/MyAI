@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>KI-Studio</title>
+<title>MyAI</title>
 <link rel="icon" href="/icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
@@ -185,6 +185,17 @@ a.zitat{font-size:11px;vertical-align:super;text-decoration:none;color:var(--akz
 .leerbox{color:var(--leise);font-size:14px;padding:16px 4px}
 textarea.gross{width:100%;min-height:110px;padding:9px 11px;border-radius:10px;border:1px solid var(--linie);background:var(--bg);outline:0;resize:vertical}
 .aktionen .knopf{padding:7px 12px;font-size:13px}
+.webbilder{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin:2px 0 12px}
+.webbilder figure{margin:0;border-radius:12px;overflow:hidden;background:var(--code);box-shadow:var(--schatten)}
+.webbilder img{width:100%;height:120px;object-fit:cover;display:block;cursor:zoom-in;transition:transform .2s}
+.webbilder img:hover{transform:scale(1.04)}
+.webbilder figcaption{font-size:11.5px;color:var(--leise);padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cursor{display:inline-block;width:8px;height:16px;background:var(--akzent);border-radius:2px;margin-left:2px;vertical-align:-2px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.leser{font-size:15px;line-height:1.7}
+.leser p{margin:0 0 12px}.leser h3{font-family:var(--serif);margin:16px 0 6px}
+.quelle-info{color:var(--leise);font-size:12.5px}
+#updateBanner{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:var(--karte);border:1px solid var(--akzent);border-radius:12px;padding:8px 10px 8px 16px;box-shadow:var(--schatten);z-index:35;font-size:14px;display:flex;align-items:center}
 .ziehen{position:fixed;inset:0;background:color-mix(in srgb,var(--akzent) 12%,transparent);border:3px dashed var(--akzent);display:none;align-items:center;justify-content:center;font:600 22px var(--serif);z-index:50;pointer-events:none}
 .ziehen.da{display:flex}
 
@@ -226,7 +237,7 @@ input[type=range]{width:100%;accent-color:var(--akzent)}
   <aside id="seite">
     <div class="kopf">
       <img src="/icon.png" class="logo" alt="">
-      <span class="name">KI-Studio</span>
+      <span class="name">MyAI</span>
       <button class="ikonknopf" id="zuklappen" title="Seitenleiste ausblenden">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
       </button>
@@ -255,7 +266,7 @@ input[type=range]{width:100%;accent-color:var(--akzent)}
     <div id="start">
       <img src="/icon.png" alt="">
       <h1 id="gruss">Was erschaffen wir heute?</h1>
-      <p>Chatten, recherchieren, Videos, Bilder, Code und Texte – und sie lernt dazu.</p>
+      <p>Deine eigene KI – läuft komplett auf deinem PC, lernt dazu und macht Videos, Bilder, Code und Texte.</p>
     </div>
 
     <footer id="unten">
@@ -305,7 +316,7 @@ const MODI = {
   code:  {name:"Code",  icon:"💻", ph:"Was soll der Code machen? z.B. Roblox: Coin-System mit Leaderstats"},
   text:  {name:"Text",  icon:"📝", ph:"Was soll ich schreiben? z.B. YouTube-Script über Vulkane, 3 Minuten"},
   status:{name:"Status", icon:"🔧", ph:""},
-  setup: {name:"Einrichtung", icon:"🧠", ph:""},
+  setup: {name:"Einrichtung", icon:"⬇️", ph:""},
 };
 const TIPPS = [
   {modus:"video", titel:"🎬 Video", text:"5 krasse Fakten über Haie"},
@@ -499,7 +510,7 @@ async function senden(text, mod) {
 
   const anfrage = {art:mod, verlauf: ["chat","code","text"].includes(mod) ? kontext() : [{role:"user", content:text}],
     optionen: mod === "bild" ? {anzahl:opt.anzahl, hoch:opt.bildHoch, verbessern:opt.verbessern}
-             : {sekunden:opt.sekunden, hoch:opt.hoch, stil:opt.stil, sprache:opt.sprache, recherche:opt.recherche},
+             : {sekunden:opt.sekunden, hoch:opt.hoch, stil:opt.stil, sprache:opt.sprache, recherche:opt.recherche, komponente: mod === "setup" ? setupWas : ""},
     anhaenge: mitAnhaengen.map(a => ({name:a.name, text:a.text, speichern:a.speichern}))};
   try {
     const {id} = await api("/api/job", anfrage);
@@ -507,6 +518,7 @@ async function senden(text, mod) {
       const es = new EventSource("/api/job/events?id=" + id);
       let fehlversuche = 0;
       es.addEventListener("log", e => { a.log.push(JSON.parse(e.data)); fehlversuche = 0; aktualisieren(el, a); });
+      es.addEventListener("teil", e => { a.teil = JSON.parse(e.data); aktualisieren(el, a); });
       es.addEventListener("fertig", e => { es.close(); a.status = "fertig"; a.ergebnis = JSON.parse(e.data); fertig(); });
       es.addEventListener("fehler", e => { es.close(); a.status = "fehler"; a.fehler = JSON.parse(e.data); fertig(); });
       es.onerror = () => { if (++fehlversuche > 6) { es.close(); a.status = "fehler"; a.fehler = "Verbindung zur App verloren."; fertig(); } };
@@ -568,16 +580,17 @@ function aktualisieren(el, n) {
   let h = "";
   if (n.status === "laeuft") {
     if (["chat","code","text"].includes(n.modus)) {
-      const sichtbar = n.log.filter(l => l !== "Denke nach ...");
-      h = (sichtbar.length > 1 || (sichtbar.length && sichtbar[0] !== "Schreibe Antwort ...")) ? `<div class="mini-schritte">${schritteHtml(sichtbar, true)}</div>` : `<div class="denkt"><i></i><i></i><i></i></div>`;
+      const sichtbar = n.log.filter(l => l !== "Denke nach ..." && l !== "Schreibe Antwort ..." && l !== "Überlege ...");
+      if (n.teil) h = (sichtbar.length ? `<details class="script"><summary>${sichtbar.length} Schritte</summary><div class="mini-schritte">${schritteHtml(sichtbar, false)}</div></details>` : "") + md(n.teil) + '<span class="cursor"></span>';
+      else h = (sichtbar.length ? `<div class="mini-schritte">${schritteHtml(sichtbar, true)}</div>` : "") + `<div class="denkt"><i></i><i></i><i></i></div>`;
     }
     else {
-      const titel = {video:"Video wird erstellt", bild:"Bilder werden gemalt", status:"Prüfe alles", setup:"Richte dein Gratis-Gehirn ein"}[n.modus] || "Arbeite";
+      const titel = {video:"Video wird erstellt", bild:"Bilder werden gemalt", status:"Prüfe alles", setup:"Richte deine KI ein"}[n.modus] || "Arbeite";
       h = `<div class="fortschritt"><div class="ft"><span class="dreher"></span>${titel} …</div>${schritteHtml(n.log, true) || '<div class="schritt jetzt"><span class="z"></span>Starte …</div>'}</div>`;
     }
   } else if (n.status === "fehler") {
     h = `<div class="fehlerbox"><b>Das hat nicht geklappt.</b>\n${esc(n.fehler)}</div>
-         <div class="aktionen"><button class="klein" data-nochmal>↻ Nochmal versuchen</button>${/Kein KI-Gehirn/.test(n.fehler || "") ? '<button class="klein" data-setup>🧠 Gratis-Gehirn installieren (unbegrenzt)</button>' : ""}${n.log?.length ? '<button class="klein" data-schritte>Schritte anzeigen</button>' : ""}</div>
+         <div class="aktionen"><button class="klein" data-nochmal>↻ Nochmal versuchen</button>${/eingerichtet|Einrichtung|fehlt noch|nicht erreichbar/.test(n.fehler || "") ? '<button class="klein" data-setup>⬇️ Einrichtung starten</button>' : ""}${n.log?.length ? '<button class="klein" data-schritte>Schritte anzeigen</button>' : ""}</div>
          <div class="fortschritt" data-schrittbox hidden>${schritteHtml(n.log || [], false)}</div>`;
   } else {
     const e = n.ergebnis || {};
@@ -604,6 +617,7 @@ function aktualisieren(el, n) {
     } else {
       const quellen = e.quellen || [];
       h = (e.notizen || []).map(t => `<span class="notiz">${esc(t)}</span>`).join("");
+      if ((e.bilder || []).length) h += `<div class="webbilder">${e.bilder.map(b => `<figure><img src="${esc(b.vorschau)}" data-gross="${esc(b.bild)}" alt="" loading="lazy" onerror="this.closest('figure').remove()"><figcaption>${esc(b.titel || "")}</figcaption></figure>`).join("")}</div>`;
       let text = md(e.text);
       if (quellen.length) text = text.replace(/\[(\d{1,2})\]/g, (m, z) => { const q = quellen.find(q => q.nr == z); return q ? `<a class="zitat" href="${esc(q.url)}" target="_blank" title="${esc(q.titel)}">[${z}]</a>` : m; });
       h += text;
@@ -620,7 +634,7 @@ function aktualisieren(el, n) {
   i.querySelectorAll("[data-kopie-alles]").forEach(b => b.onclick = () => kopieren(n.ergebnis?.text || ""));
   i.querySelectorAll("[data-oeffnen]").forEach(b => b.onclick = () => oeffnen(b.dataset.oeffnen));
   i.querySelectorAll("[data-schritte]").forEach(b => b.onclick = () => { const s = i.querySelector("[data-schrittbox]"); s.hidden = !s.hidden; });
-  i.querySelectorAll(".bilder img").forEach(img => img.onclick = () => { $("#lightbox img").src = img.src; $("#lightbox").classList.add("offen"); });
+  i.querySelectorAll(".bilder img, .webbilder img").forEach(img => img.onclick = () => { $("#lightbox img").src = img.dataset.gross || img.src; $("#lightbox").classList.add("offen"); });
   i.querySelectorAll("[data-nochmal]").forEach(b => b.onclick = () => nochmal(n));
   i.querySelectorAll("[data-fb]").forEach(b => b.onclick = () => feedback(n, el, b.dataset.fb === "gut"));
   i.querySelectorAll("[data-setup]").forEach(b => b.onclick = () => gehirnInstallieren());
@@ -681,77 +695,69 @@ $("#lightbox").onclick = () => $("#lightbox").classList.remove("offen");
 document.addEventListener("keydown", e => { if (e.key === "Escape") { dialogZu(); $("#lightbox").classList.remove("offen"); } });
 
 async function einstellungen() {
-  let d;
-  try { d = await api("/api/einstellungen"); } catch (e) { return toast(e.message); }
+  let d, e, u;
+  try { [d, e, u] = await Promise.all([api("/api/einstellungen"), api("/api/einrichtung"), api("/api/update")]); } catch (x) { return toast(x.message); }
   const c = d.config;
   const sel = (id, werte, wert) => `<select id="${id}">${werte.map(([v, t]) => `<option value="${esc(v)}" ${v === wert ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  const k = Object.fromEntries(e.komponenten.map(x => [x.id, x]));
+  const hw = e.hardware;
   dialog(`<h2><span>Einstellungen</span><button class="ikonknopf" onclick="dialogZu()">✕</button></h2><div class="rumpf">
-    <div class="feld"><label>Claude-API-Key <span style="font-weight:400;color:var(--leise)">(optional – für die beste Qualität)</span></label>
-      <input type="password" id="eKey" placeholder="${d.key_gesetzt ? "✓ Key ist gespeichert – zum Ändern neu eingeben" : "sk-ant-…"}" autocomplete="off">
-      <small>Nicht nötig – ohne Key läuft die App gratis. Mit Key schreibt Claude deine Scripts und deinen Code (kostet pro Nutzung, kein festes Limit). Key auf console.anthropic.com.
-      ${d.key_gesetzt ? ' <a href="#" id="eKeyWeg">Key entfernen</a>' : ""}</small></div>
-    <div class="zeile">
-      <div class="feld"><label>Gehirn</label>${sel("eText", [["auto","Automatisch (bestes)"],["ollama","Auf meinem PC (Ollama, unbegrenzt)"],["llm7","LLM7 (gratis, Internet)"],["pollinations","Pollinations"],["claude","Claude (Key nötig)"]], c.text_anbieter)}</div>
-      <div class="feld"><label>Bilder</label>${sel("eBild", [["auto","Automatisch"],["sdwebui","Stable Diffusion (lokal)"],["pollinations","Pollinations (gratis)"]], c.bild_anbieter)}</div>
+    <p style="font-size:13.5px;color:var(--leise);margin:4px 0 0">MyAI läuft komplett auf deinem PC – ohne fremde KI-Dienste, ohne Keys, ohne Limit.</p>
+    <div class="gruppe"><h3>Deine KI</h3>
+      ${e.komponenten.map(x => `<div style="display:flex;gap:10px;align-items:center;padding:6px 0;font-size:14px"><span style="width:22px">${x.bereit ? "✅" : "⬜"}</span><span style="flex:1"><b>${esc(x.name)}</b><span style="display:block;font-size:12.5px;color:var(--leise)">${esc(x.beschreibung)}</span></span>${x.bereit ? "" : `<span style="font-size:12px;color:var(--leise)">${esc(x.groesse)}</span>`}</div>`).join("")}
+      <p style="font-size:12.5px;color:var(--leise);margin:6px 0">Dein PC: ${Math.round(hw.ram_gb)} GB Arbeitsspeicher · ${esc((hw.gpus || []).join(", ") || "keine Grafikkarte erkannt")}</p>
+      <div class="aktionen"><button class="knopf primaer" id="eSetup">${e.komponenten.every(x => x.bereit) ? "🔄 Alles prüfen & reparieren" : "⬇️ Fehlende Teile einrichten"}</button></div>
     </div>
-    <div class="gruppe"><h3>Gratis-Gehirn auf deinem PC – ohne Limit</h3>
-      <p style="font-size:13.5px;margin:10px 0 8px">${d.ollama ? `✅ Läuft – Modell <b>${esc(d.ollama_modell)}</b>. Die App benutzt es automatisch.` :
-        "Installiert eine KI direkt auf deinem PC (Ollama). Danach brauchst du keine Internet-Dienste mehr fürs Gehirn und hast <b>kein Limit</b>. Download einmalig ca. 2–6 GB, je nach PC."}</p>
-      <div class="aktionen"><button class="knopf ${d.ollama ? "" : "primaer"}" id="eOllamaInst">${d.ollama ? "🔄 Modell neu laden" : "🧠 Jetzt installieren"}</button></div>
-      <div class="feld"><label>Pollinations-Key <span style="font-weight:400;color:var(--leise)">(optional, gratis – für mehr und schnellere Bilder)</span></label>
-        <input type="password" id="ePollK" placeholder="${d.poll_gesetzt ? "✓ Key ist gespeichert – zum Ändern neu eingeben" : "sk_… von enter.pollinations.ai"}" autocomplete="off">
-        <small>Ohne Key kommt höchstens ein Bild alle ~16 Sekunden.${d.poll_gesetzt ? ' <a href="#" id="ePollWeg">Key entfernen</a>' : ""}</small></div>
+    <div class="gruppe"><h3>Stimme</h3>
+      <div class="zeile">
+        <div class="feld"><label>Stimme</label>${sel("eStimme", e.stimmen.map(s => [s.ID, s.Name]), c.stimme)}</div>
+        <div class="feld"><label>Sprechtempo: <span id="eTempoW">${esc(c.sprech_tempo)}</span></label><input type="range" id="eTempo" min="-30" max="40" step="5" value="${parseInt(c.sprech_tempo) || 0}"></div>
+      </div>
+      <div class="aktionen"><button class="klein" id="eAnhoeren">▶ Stimme anhören</button><audio id="eAudio" style="display:none"></audio><span class="info" id="eAnhInfo"></span></div>
+    </div>
+    <div class="gruppe"><h3>Video</h3>
+      <div class="feld"><label>Musik-Lautstärke: <span id="eMusikW">${Math.round(c.musik_lautstaerke * 100)}%</span></label><input type="range" id="eMusik" min="0" max="40" value="${Math.round(c.musik_lautstaerke * 100)}"></div>
+      <label class="check"><input type="checkbox" id="eAutoMusik" ${c.auto_musik_aus ? "" : "checked"}> Hintergrundmusik automatisch komponieren (wenn keine eigene Musik da ist)</label>
+      <label class="check"><input type="checkbox" id="eUT" ${c.untertitel_einbrennen ? "checked" : ""}> Untertitel im TikTok-Stil ins Video einbrennen</label>
+      <div class="aktionen"><button class="klein" onclick="oeffnen('musik')">🎵 Musik-Ordner öffnen</button><span class="info">Eigene .mp3-Dateien dort werden statt der Auto-Musik benutzt.</span></div>
     </div>
     <div class="gruppe"><h3>Lernen</h3>
       <label class="check"><input type="checkbox" id="eLernen" ${c.dazulernen_aus ? "" : "checked"}> Automatisch dazulernen (merkt sich Wichtiges aus deinen Nachrichten)</label>
       <label class="check"><input type="checkbox" id="eKontrolle" ${c.code_kontrolle_aus ? "" : "checked"}> Code selbst auf Fehler prüfen (gründlicher, dauert etwas länger)</label>
       <div class="aktionen"><button class="klein" onclick="gedaechtnis()">🧠 Gedächtnis &amp; Wissen ansehen</button></div>
     </div>
-    <div class="gruppe"><h3>Stimme</h3>
-      <div class="feld"><label>Welche Stimme?</label>${sel("eSA", [["auto","Automatisch (Fish Audio, wenn eingerichtet)"],["fish","Fish Audio"],["edge","Microsoft-Neuralstimme (gratis)"]], c.stimmen_anbieter)}</div>
-      <div class="feld"><label>Fish-Audio-Stimme <span style="font-weight:400;color:var(--leise)">(Link oder ID)</span></label>
-        <input type="text" id="eFishS" value="${esc(c.fish_stimme)}" placeholder="https://fish.audio/m/…">
-        <small>Auf fish.audio eine Stimme suchen, die Seite öffnen und den Link hier einfügen.</small></div>
-      <div class="feld"><label>Fish-Audio-API-Key</label>
-        <input type="password" id="eFishK" placeholder="${d.fish_gesetzt ? "✓ Key ist gespeichert – zum Ändern neu eingeben" : "Key von fish.audio → API Keys"}" autocomplete="off">
-        <small>Fish Audio kostet pro Zeichen (es gibt ein kleines Gratis-Kontingent). Ist das Guthaben leer, nimmt die App automatisch die Gratis-Stimme.${d.fish_gesetzt ? ' <a href="#" id="eFishWeg">Key entfernen</a>' : ""}</small></div>
+    <div class="gruppe"><h3>Updates</h3>
+      <p style="font-size:13.5px;margin:10px 0 6px">Du hast <b>${esc(u.aktuell)}</b>. ${u.verfuegbar ? `<b style="color:var(--akzent)">Neue Version ${esc(u.version)} ist da!</b>` : (u.fehler ? `<span style="color:var(--leise)">${esc(u.fehler)}</span>` : "Das ist die neueste Version.")}</p>
+      <div class="aktionen">${u.verfuegbar ? '<button class="knopf primaer" id="eUpdate">⬆️ Jetzt aktualisieren</button>' : '<button class="klein" id="eUpdPruef">🔄 Nach Updates suchen</button>'}</div>
+      <div class="feld"><label>GitHub-Token <span style="font-weight:400;color:var(--leise)">(nur nötig, solange dein Repo privat ist)</span></label>
+        <input type="password" id="eGh" placeholder="github_pat_… (nur Lese-Rechte für SHCNoel/MyAI)" autocomplete="off"></div>
     </div>
-    <div class="gruppe"><h3>Video</h3>
-      <div class="zeile">
-        <div class="feld"><label>Gratis-Stimme</label>${sel("eStimme", d.stimmen.map(s => [s, s.replace(/Neural$/, "").replace(/^(\w\w-\w\w)-/, "$1 · ")]), c.stimme)}</div>
-        <div class="feld"><label>Sprechtempo: <span id="eTempoW">${esc(c.sprech_tempo)}</span></label><input type="range" id="eTempo" min="-30" max="40" step="5" value="${parseInt(c.sprech_tempo) || 0}"></div>
-      </div>
-      <div class="feld"><label>Musik-Lautstärke: <span id="eMusikW">${Math.round(c.musik_lautstaerke * 100)}%</span></label><input type="range" id="eMusik" min="0" max="40" value="${Math.round(c.musik_lautstaerke * 100)}"></div>
-      <label class="check"><input type="checkbox" id="eUT" ${c.untertitel_einbrennen ? "checked" : ""}> Untertitel fest ins Video einbrennen</label>
-      <div class="aktionen"><button class="klein" onclick="oeffnen('musik')">🎵 Musik-Ordner öffnen</button><span class="info">Leg dort .mp3-Dateien rein – sie kommen als Hintergrundmusik ins Video.</span></div>
-    </div>
-    <div class="gruppe"><h3>Fortgeschritten</h3>
-      <div class="zeile">
-        <div class="feld"><label>Ollama-Modell</label><input type="text" id="eOllama" value="${esc(c.ollama_modell)}"></div>
-        <div class="feld"><label>Claude-Modell</label><input type="text" id="eClaudeM" value="${esc(c.claude_modell)}"></div>
-      </div>
-      <div class="aktionen"><button class="klein" id="eVerkn">🖥️ Desktop-Symbol neu erstellen</button><button class="klein" onclick="oeffnen('.')">📂 App-Ordner öffnen</button><span class="info">KI-Studio ${esc(d.version)}</span></div>
+    <div class="gruppe"><h3>Ordner</h3>
+      <div class="aktionen"><button class="klein" onclick="oeffnen('ausgabe')">📁 Meine Dateien</button><button class="klein" onclick="oeffnen('.')">📂 App-Ordner</button><button class="klein" id="eVerkn">🖥️ Desktop-Symbol neu erstellen</button></div>
     </div></div>
     <div class="knoepfe"><button class="knopf" onclick="dialogZu()">Abbrechen</button><button class="knopf primaer" id="eSpeichern">Speichern</button></div>`);
-  let keyWeg = false;
-  $("#eTempo").oninput = e => $("#eTempoW").textContent = (e.target.value >= 0 ? "+" : "") + e.target.value + "%";
-  $("#eMusik").oninput = e => $("#eMusikW").textContent = e.target.value + "%";
-  let fishWeg = false, pollWeg = false;
-  $("#eOllamaInst").onclick = () => gehirnInstallieren();
-  if ($("#ePollWeg")) $("#ePollWeg").onclick = ev => { ev.preventDefault(); pollWeg = true; $("#ePollK").placeholder = "Key wird beim Speichern entfernt"; };
-  if ($("#eFishWeg")) $("#eFishWeg").onclick = ev => { ev.preventDefault(); fishWeg = true; $("#eFishK").placeholder = "Key wird beim Speichern entfernt"; };
-  if ($("#eKeyWeg")) $("#eKeyWeg").onclick = ev => { ev.preventDefault(); keyWeg = true; $("#eKey").placeholder = "Key wird beim Speichern entfernt"; };
-  $("#eVerkn").onclick = () => api("/api/verknuepfung", {}).then(() => toast("Desktop-Symbol erstellt ✓"), e => toast(e.message));
+  $("#eTempo").oninput = x => $("#eTempoW").textContent = (x.target.value >= 0 ? "+" : "") + x.target.value + "%";
+  $("#eMusik").oninput = x => $("#eMusikW").textContent = x.target.value + "%";
+  $("#eSetup").onclick = () => einrichtungStarten("alle");
+  $("#eVerkn").onclick = () => api("/api/verknuepfung", {}).then(() => toast("Desktop-Symbol erstellt ✓"), x => toast(x.message));
+  if ($("#eUpdate")) $("#eUpdate").onclick = updateJetzt;
+  if ($("#eUpdPruef")) $("#eUpdPruef").onclick = async () => { await api("/api/update?neu=1"); einstellungen(); };
+  $("#eAnhoeren").onclick = async () => {
+    $("#eAnhoeren").innerHTML = '<span class="dreher"></span> Lade Stimme …'; $("#eAnhInfo").textContent = "";
+    try { const r = await api("/api/stimme/test", {id:$("#eStimme").value}); const au = $("#eAudio"); au.src = r.url; await au.play(); }
+    catch (x) { $("#eAnhInfo").textContent = x.message; }
+    $("#eAnhoeren").textContent = "▶ Stimme anhören";
+  };
   $("#eSpeichern").onclick = async () => {
     const t = +$("#eTempo").value;
-    const neu = {...c, text_anbieter:$("#eText").value, bild_anbieter:$("#eBild").value, stimme:$("#eStimme").value,
-      sprech_tempo:(t >= 0 ? "+" : "") + t + "%", musik_lautstaerke:+$("#eMusik").value / 100,
-      untertitel_einbrennen:$("#eUT").checked, ollama_modell:$("#eOllama").value.trim() || c.ollama_modell,
-      claude_modell:$("#eClaudeM").value.trim() || c.claude_modell,
-      stimmen_anbieter:$("#eSA").value, fish_stimme:$("#eFishS").value.trim(),
+    const neu = {...c, stimme:$("#eStimme").value, sprech_tempo:(t >= 0 ? "+" : "") + t + "%", musik_lautstaerke:+$("#eMusik").value / 100,
+      untertitel_einbrennen:$("#eUT").checked, auto_musik_aus:!$("#eAutoMusik").checked,
       dazulernen_aus:!$("#eLernen").checked, code_kontrolle_aus:!$("#eKontrolle").checked};
-    try { await api("/api/einstellungen", {config:neu, claude_key:$("#eKey").value, key_loeschen:keyWeg, fish_key:$("#eFishK").value, fish_loeschen:fishWeg, poll_key:$("#ePollK").value, poll_loeschen:pollWeg}); dialogZu(); toast("Gespeichert ✓"); }
-    catch (e) { toast(e.message); }
+    try {
+      if ($("#eGh").value.trim()) await api("/api/github-token", {token:$("#eGh").value.trim()});
+      await api("/api/einstellungen", {config:neu}); dialogZu(); toast("Gespeichert ✓");
+      if (neu.stimme !== c.stimme) { const e2 = await api("/api/einrichtung"); if (!e2.komponenten.find(x => x.id === "stimme").bereit) einrichtungStarten("stimme"); }
+    } catch (x) { toast(x.message); }
   };
 }
 
@@ -818,11 +824,70 @@ async function gedaechtnis(tab) {
   }
 }
 
-function gehirnInstallieren() {
+let setupWas = "alle";
+const SETUP_TEXT = {alle:"Richte meine eigene KI auf meinem PC ein.", gehirn:"Richte das Gehirn ein.", stimme:"Richte die Stimme ein.", bilder:"Richte die Bild-KI ein.", schnitt:"Richte den Videoschnitt ein."};
+function einrichtungStarten(was) {
   if (laeuft) return toast("Warte kurz, bis die KI fertig ist");
-  dialogZu();
-  senden("Installiere das Gratis-Gehirn auf meinem PC (Ollama).", "setup");
+  dialogZu(); setupWas = was || "alle";
+  senden(SETUP_TEXT[setupWas] || SETUP_TEXT.alle, "setup");
 }
+function gehirnInstallieren() { einrichtungStarten("alle"); }
+
+// Begrüssung beim ersten Start: alles Nötige mit einem Klick einrichten
+async function willkommen() {
+  let e; try { e = await api("/api/einrichtung"); } catch { return; }
+  const fehlt = e.komponenten.filter(k => !k.bereit);
+  if (!fehlt.length) return;
+  const hw = e.hardware;
+  dialog(`<h2><span>👋 Willkommen bei MyAI</span></h2><div class="rumpf">
+    <p style="font-size:14.5px;margin:6px 0 12px">Deine KI läuft <b>komplett auf deinem PC</b> – ohne fremde KI-Dienste, ohne Keys und ohne Limit. Dafür lädt sie einmalig ihre Teile herunter:</p>
+    ${e.komponenten.map(k => `<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--linie);font-size:14px"><span style="width:22px">${k.bereit ? "✅" : "⬇️"}</span><span style="flex:1"><b>${esc(k.name)}</b>${k.noetig ? "" : ' <span style="color:var(--leise);font-weight:400">(optional)</span>'}<span style="display:block;font-size:12.5px;color:var(--leise)">${esc(k.beschreibung)}</span></span><span style="font-size:12.5px;color:var(--leise)">${k.bereit ? "bereit" : esc(k.groesse)}</span></div>`).join("")}
+    <p style="font-size:12.5px;color:var(--leise);margin:10px 0 0">Dein PC: ${Math.round(hw.ram_gb)} GB Arbeitsspeicher · ${esc((hw.gpus || []).join(", ") || "keine Grafikkarte erkannt")}${hw.grafikkarte ? "" : " – Bilder werden mit dem Prozessor gemalt (langsamer)"}.
+    Das dauert je nach Internet 5–30 Minuten. Du kannst währenddessen weiterlesen, die App zeigt den Fortschritt.</p></div>
+    <div class="knoepfe"><button class="knopf" onclick="dialogZu()">Später</button><button class="knopf primaer" id="wJetzt">⬇️ Jetzt einrichten</button></div>`);
+  $("#wJetzt").onclick = () => einrichtungStarten("alle");
+}
+
+// Update-Hinweis
+async function updateJetzt() {
+  toast("Lade Update …");
+  try { await api("/api/update", {}); toast("Update installiert – die App startet neu …"); } catch (x) { toast(x.message); }
+}
+async function updateCheck() {
+  try {
+    const u = await api("/api/update");
+    if (!u.verfuegbar) return;
+    const b = document.createElement("div");
+    b.id = "updateBanner";
+    b.innerHTML = `✨ <b>MyAI ${esc(u.version)}</b> ist da! <button class="knopf primaer" style="margin-left:10px;padding:5px 12px">Jetzt aktualisieren</button><button class="klein" style="margin-left:4px">Später</button>`;
+    document.body.appendChild(b);
+    b.querySelector(".primaer").onclick = updateJetzt;
+    b.querySelector(".klein").onclick = () => b.remove();
+  } catch {}
+}
+
+// Leser: Webseiten in der App lesen statt im Browser
+async function leser(url) {
+  dialog(`<h2><span>📖 Wird geladen …</span><button class="ikonknopf" onclick="dialogZu()">✕</button></h2><div class="rumpf"><div class="denkt"><i></i><i></i><i></i></div></div>`);
+  try {
+    const r = await api("/api/lesen?u=" + encodeURIComponent(url));
+    const absaetze = r.text.split(/\n+/).filter(Boolean).map(z => z.startsWith("## ") ? `<h3>${esc(z.slice(3))}</h3>` : z.startsWith("- ") ? `<p>• ${esc(z.slice(2))}</p>` : `<p>${esc(z)}</p>`).join("");
+    dialog(`<h2><span>📖 ${esc(r.titel)}</span><button class="ikonknopf" onclick="dialogZu()">✕</button></h2>
+      <div class="rumpf leser"><p class="quelle-info">${esc(r.domain)}</p>${absaetze}</div>
+      <div class="knoepfe"><button class="klein" id="lBrowser">Im Browser öffnen</button><button class="klein" id="lLernen">📚 Ins Wissen speichern</button><button class="knopf primaer" onclick="dialogZu()">Fertig</button></div>`);
+    $("#lBrowser").onclick = () => api("/api/browser", {url});
+    $("#lLernen").onclick = async () => { await api("/api/gedaechtnis/wissen", {url}); toast("📚 Gelernt"); };
+  } catch (x) {
+    dialog(`<h2><span>📖 Seite nicht lesbar</span><button class="ikonknopf" onclick="dialogZu()">✕</button></h2><div class="rumpf"><p>${esc(x.message)}</p></div>
+      <div class="knoepfe"><button class="knopf" onclick="api('/api/browser',{url:'${esc(url)}'});dialogZu()">Im Browser öffnen</button></div>`);
+  }
+}
+document.addEventListener("click", ev => {
+  const a = ev.target.closest("a[href]");
+  if (!a) return;
+  const h = a.getAttribute("href");
+  if (/^https?:\/\//.test(h)) { ev.preventDefault(); leser(h); }
+});
 
 function statusStarten() {
   if (laeuft) return toast("Warte kurz, bis die KI fertig ist");
@@ -852,6 +917,8 @@ window.addEventListener("pagehide", () => navigator.sendBeacon("/api/tschuess"))
 
 setzeModus("chat");
 neuerChat();
+setTimeout(willkommen, 400);
+setTimeout(updateCheck, 12000);
 </script>
 </body>
 </html>

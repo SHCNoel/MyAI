@@ -23,6 +23,7 @@ type Config struct {
 	Stimme                 string  `json:"stimme"`
 	SprechTempo            string  `json:"sprech_tempo"`
 	DazulernenAus          bool    `json:"dazulernen_aus"`
+	AutoMusikAus           bool    `json:"auto_musik_aus"`
 	CodeKontrolleAus       bool    `json:"code_kontrolle_aus"`
 	FPS                    int     `json:"fps"`
 	UntertitelEinbrennen   bool    `json:"untertitel_einbrennen"`
@@ -42,7 +43,7 @@ func standardConfig() Config {
 	return Config{
 		TextAnbieter:           "auto",
 		ClaudeModell:           "claude-sonnet-5-5",
-		OllamaURL:              "http://localhost:11434",
+		OllamaURL:              "http://127.0.0.1:11435",
 		OllamaModell:           "qwen3:8b",
 		LLM7Modell:             "gpt-4.1-nano-2025-04-14",
 		BildAnbieter:           "auto",
@@ -50,7 +51,7 @@ func standardConfig() Config {
 		PollinationsBildModell: "flux",
 		StimmenAnbieter:        "auto",
 		FishModell:             "s2.1-pro",
-		Stimme:                 "de-CH-JanNeural",
+		Stimme:                 "de_DE-thorsten-high",
 		SprechTempo:            "+5%",
 		FPS:                    30,
 		UntertitelEinbrennen:   true,
@@ -100,6 +101,13 @@ func ladeConfig() {
 	}
 	if cfg.LLM7Modell == "" {
 		cfg.LLM7Modell = "gpt-4.1-nano-2025-04-14"
+	}
+	if !strings.Contains(cfg.Stimme, "_") { // alte Microsoft-Stimme -> eigene lokale Stimme
+		cfg.Stimme = "de_DE-thorsten-high"
+	}
+	cfg.TextAnbieter, cfg.StimmenAnbieter = "lokal", "lokal"
+	if cfg.BildAnbieter == "pollinations" {
+		cfg.BildAnbieter = "auto"
 	}
 	if cfg.StimmenAnbieter == "" {
 		cfg.StimmenAnbieter = "auto"

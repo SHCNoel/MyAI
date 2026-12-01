@@ -29,6 +29,8 @@ type Logger func(string)
 type Job struct {
 	mu       sync.Mutex
 	logs     []string
+	teilText string
+	teilNr   int
 	ergebnis any
 	fehler   string
 	fertig   bool
@@ -37,6 +39,13 @@ type Job struct {
 func (j *Job) log(s string) {
 	j.mu.Lock()
 	j.logs = append(j.logs, s)
+	j.mu.Unlock()
+}
+
+func (j *Job) teil(s string) {
+	j.mu.Lock()
+	j.teilText = s
+	j.teilNr++
 	j.mu.Unlock()
 }
 
@@ -66,6 +75,7 @@ type JobAnfrage struct {
 		Anzahl     int    `json:"anzahl"`
 		Verbessern bool   `json:"verbessern"`
 		Recherche  string `json:"recherche"`
+		Komponente string `json:"komponente"`
 	} `json:"optionen"`
 	Anhaenge []Anhang `json:"anhaenge"`
 }
@@ -108,7 +118,7 @@ func starteJob(a JobAnfrage) string {
 			jobsMu.Unlock()
 			time.AfterFunc(10*time.Minute, func() { jobsMu.Lock(); delete(jobs, id); jobsMu.Unlock() })
 		}()
-		erg, err := fuehreAus(a, j.log)
+		erg, err := fuehreAus(a, j.log, j.teil)
 		if err != nil {
 			fehlerLoggen(a.Art + ": " + err.Error())
 			j.ende(nil, err.Error())
@@ -128,7 +138,7 @@ func letzteNutzerNachricht(v []Msg) string {
 	return ""
 }
 
-func fuehreAus(a JobAnfrage, log Logger) (any, error) {
+func fuehreAus(a JobAnfrage, log Logger, teil func(string)) (any, error) {
 	auftrag := letzteNutzerNachricht(a.Verlauf)
 	if auftrag == "" && a.Art != "status" && a.Art != "setup" {
 		return nil, errors.New("leere Nachricht")
@@ -136,7 +146,7 @@ func fuehreAus(a JobAnfrage, log Logger) (any, error) {
 	o := a.Optionen
 	switch a.Art {
 	case "chat", "text", "code":
-		erg, err := denke(a.Art, a.Verlauf, o.Recherche, a.Anhaenge, log)
+		erg, err := denke(a.Art, a.Verlauf, o.Recherche, a.Anhaenge, log, teil)
 		if err != nil {
 			return nil, err
 		}
@@ -208,7 +218,11 @@ func fuehreAus(a JobAnfrage, log Logger) (any, error) {
 		return map[string]any{"zeilen": statusPruefen(log)}, nil
 
 	case "setup":
-		return ollamaEinrichten(log)
+		was := o.Komponente
+		if was == "" {
+			was = "alle"
+		}
+		return einrichten(was, log)
 	}
 	return nil, errors.New("unbekannte Aufgabe: " + a.Art)
 }
@@ -222,55 +236,48 @@ type StatusZeile struct {
 
 func statusPruefen(log Logger) []StatusZeile {
 	var z []StatusZeile
-	var namen []string
-	for _, n := range reihenfolge() {
-		namen = append(namen, anbieterNamen[n])
+	hw := hardware()
+	gpu := "keine erkannt"
+	if len(hw.GPUs) > 0 {
+		gpu = strings.Join(hw.GPUs, ", ")
 	}
-	log("Prüfe Gehirn ...")
-	if a, err := frageText("Sag in einem kurzen Satz Hallo.", "", 60); err != nil {
-		z = append(z, StatusZeile{"Gehirn (Text & Code)", false, err.Error(), false})
-	} else {
-		z = append(z, StatusZeile{"Gehirn (Text & Code)", true, anbieterNamen[letzterAnbieter] + " – „" + kurz(a, 80) + "“", false})
+	z = append(z, StatusZeile{"Dein PC", true, fmt.Sprintf("%.0f GB Arbeitsspeicher · Grafik: %s", hw.RAM, gpu), true})
+	for _, k := range komponenten() {
+		text := "bereit"
+		if !k.Bereit {
+			text = "noch nicht eingerichtet – Einrichtung starten (" + k.Groesse + ")"
+		}
+		z = append(z, StatusZeile{k.Name, k.Bereit, text, !k.Noetig})
 	}
-	z = append(z, StatusZeile{"Reihenfolge", true, strings.Join(namen, " → "), true})
-	z = append(z, StatusZeile{"Gratis-Gehirn auf dem PC", ollamaLaeuft(), map[bool]string{true: "läuft (" + cfg.OllamaModell + ") – unbegrenzt", false: "nicht installiert – in den Einstellungen mit 1 Klick installieren"}[ollamaLaeuft()], true})
-	z = append(z, StatusZeile{"Claude-Key", claudeKey != "", map[bool]string{true: "vorhanden", false: "keiner – in den Einstellungen eintragen für die beste Qualität"}[claudeKey != ""], true})
-	z = append(z, StatusZeile{"Fish Audio", fishBereit(), map[bool]string{true: "eingerichtet – Stimme " + fishID(cfg.FishStimme), false: "nicht eingerichtet (optional, in den Einstellungen)"}[fishBereit()], true})
-
+	if gehirnBereit() {
+		log("Prüfe Gehirn ...")
+		if a, err := frageText("Sag in einem kurzen Satz Hallo.", "", 60); err != nil {
+			z = append(z, StatusZeile{"Gehirn-Test", false, err.Error(), false})
+		} else {
+			z = append(z, StatusZeile{"Gehirn-Test", true, cfg.OllamaModell + " – „" + kurz(a, 80) + "“", false})
+		}
+	}
+	if stimmeBereit() && ffmpegBereit(nil) == nil {
+		log("Prüfe Stimme ...")
+		tmp, _ := os.MkdirTemp("", "kistatus")
+		if _, n, _, err := sprichMit("Hallo, das ist ein Test.", filepath.Join(tmp, "t"), nil); err != nil {
+			z = append(z, StatusZeile{"Stimmen-Test", false, kurz(err.Error(), 300), false})
+		} else {
+			z = append(z, StatusZeile{"Stimmen-Test", true, n, false})
+		}
+		os.RemoveAll(tmp)
+	}
 	log("Prüfe Internet-Recherche ...")
 	if t, err := sucheDDG("Bern Schweiz"); err == nil && len(t) > 0 {
-		z = append(z, StatusZeile{"Recherche (Internet)", true, "DuckDuckGo funktioniert", false})
+		z = append(z, StatusZeile{"Recherche (Internet)", true, "funktioniert", false})
 	} else if w, err2 := sucheWikipedia("Bern", "de"); err2 == nil && len(w) > 0 {
 		z = append(z, StatusZeile{"Recherche (Internet)", true, "nur Wikipedia (DuckDuckGo blockiert gerade)", false})
 	} else {
-		z = append(z, StatusZeile{"Recherche (Internet)", false, "keine Suche möglich: " + kurzerFehler(fmt.Errorf("%v", err)), false})
+		z = append(z, StatusZeile{"Recherche (Internet)", false, "keine Suche möglich – Internet?", true})
 	}
 	z = append(z, StatusZeile{"Gedächtnis", true, fmt.Sprintf("%d Erinnerungen über dich, %d Dinge im Wissen", len(alleErinnerungen()), len(wissenListe())), true})
-
-	log("Prüfe Stimme ...")
-	tmp, _ := os.MkdirTemp("", "kistatus")
-	defer os.RemoveAll(tmp)
-	kaputt := false
-	if _, p, _, err := sprichMit("Hallo, das ist ein Test.", filepath.Join(tmp, "t"), &kaputt); err != nil {
-		z = append(z, StatusZeile{"Stimme", false, kurz(err.Error(), 300), false})
-	} else {
-		z = append(z, StatusZeile{"Stimme", true, p, false})
-	}
-
-	log("Prüfe Schnittprogramm ...")
-	if err := ffmpegBereit(log); err != nil {
-		z = append(z, StatusZeile{"Videoschnitt", false, err.Error(), false})
-	} else {
-		z = append(z, StatusZeile{"Videoschnitt", true, "bereit", false})
-	}
-
-	log("Prüfe Bild-Generator ...")
-	z = append(z, StatusZeile{"Stable Diffusion (lokal)", sdLaeuft(), map[bool]string{true: "läuft", false: "läuft nicht"}[sdLaeuft()], true})
-	_, anbieter := erstelleBild("a small red fox in a forest, photo", filepath.Join(tmp, "b"), 512, 512, 7, log)
-	z = append(z, StatusZeile{"Bilder", anbieter != "platzhalter", map[bool]string{true: anbieter, false: "kein Bild-Generator erreichbar"}[anbieter != "platzhalter"], false})
-
 	m := musikFinden()
-	z = append(z, StatusZeile{"Hintergrundmusik", m != "", map[bool]string{true: filepath.Base(m), false: "keine – leg .mp3-Dateien in den Musik-Ordner"}[m != ""], true})
+	z = append(z, StatusZeile{"Hintergrundmusik", true, map[bool]string{true: "eigene Musik: " + filepath.Base(m), false: "wird automatisch komponiert (eigene .mp3 in den Musik-Ordner legen)"}[m != ""], true})
 	return z
 }
 
@@ -376,6 +383,7 @@ func router() http.Handler {
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ereignis, b)
 		}
 		fmt.Fprint(w, "retry: 1500\n\n")
+		gesendetTeil := 0
 		for {
 			j.mu.Lock()
 			if idx > len(j.logs) {
@@ -383,10 +391,15 @@ func router() http.Handler {
 			}
 			neue := append([]string(nil), j.logs[idx:]...)
 			fertig, erg, fehler := j.fertig, j.ergebnis, j.fehler
+			teilText, teilNr := j.teilText, j.teilNr
 			j.mu.Unlock()
 			for _, l := range neue {
 				idx++
 				senden("log", l, idx)
+			}
+			if teilNr != gesendetTeil && !fertig {
+				gesendetTeil = teilNr
+				senden("teil", teilText, 0)
 			}
 			if fertig {
 				if fehler != "" {
@@ -580,6 +593,103 @@ func router() http.Handler {
 			erinnerungMerken(t, "korrektur")
 		}
 		w.WriteHeader(204)
+	})
+
+	// Bilder aus dem Internet über die App laden (kein Webseiten-Besuch nötig)
+	mux.HandleFunc("/api/bild", func(w http.ResponseWriter, r *http.Request) {
+		u := r.URL.Query().Get("u")
+		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			http.Error(w, "ungültig", 400)
+			return
+		}
+		a, err := httpAnfrage("GET", u, map[string]string{"User-Agent": browserUA, "Accept": "image/*"}, nil, 30*time.Second)
+		if err != nil || a.Status != 200 || !strings.HasPrefix(a.Typ, "image/") || len(a.Daten) > 20<<20 {
+			http.Error(w, "kein Bild", 404)
+			return
+		}
+		w.Header().Set("Content-Type", a.Typ)
+		w.Header().Set("Cache-Control", "max-age=86400")
+		_, _ = w.Write(a.Daten)
+	})
+	// Leser: Webseite als sauberen Text in der App anzeigen
+	mux.HandleFunc("/api/lesen", func(w http.ResponseWriter, r *http.Request) {
+		u := r.URL.Query().Get("u")
+		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			http.Error(w, "ungültig", 400)
+			return
+		}
+		titel, txt, err := seiteLesen(u)
+		if err != nil {
+			http.Error(w, "Seite konnte nicht gelesen werden: "+kurzerFehler(err), 400)
+			return
+		}
+		jsonAntwort(w, map[string]any{"titel": titel, "text": kurz(txt, 60000), "url": u, "domain": domain(u)})
+	})
+	mux.HandleFunc("/api/browser", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ URL string }
+		_ = jsonLesen(r, &a)
+		if strings.HasPrefix(a.URL, "http") {
+			imBrowserOeffnen(a.URL)
+		}
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("/api/update", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if err := updateInstallieren(nil); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			jsonAntwort(w, map[string]bool{"ok": true})
+			return
+		}
+		updateMu.Lock()
+		i := letztesInfo
+		updateMu.Unlock()
+		if i == nil || r.URL.Query().Get("neu") != "" {
+			x := updatePruefen()
+			i = &x
+		}
+		jsonAntwort(w, i)
+	})
+	mux.HandleFunc("/api/github-token", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ Token string }
+		_ = jsonLesen(r, &a)
+		p := filepath.Join(appDir, "github_token.txt")
+		if strings.TrimSpace(a.Token) == "" {
+			_ = os.Remove(p)
+		} else {
+			_ = os.WriteFile(p, []byte(strings.TrimSpace(a.Token)), 0o600)
+		}
+		jsonAntwort(w, updatePruefen())
+	})
+	mux.HandleFunc("/api/stimme/test", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ ID string }
+		_ = jsonLesen(r, &a)
+		alt := cfg.Stimme
+		if a.ID != "" {
+			cfg.Stimme = a.ID
+		}
+		defer func() { cfg.Stimme = alt }()
+		if !stimmeBereit() {
+			if err := stimmeEinrichten(func(string) {}); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+		}
+		if err := ffmpegBereit(nil); err != nil {
+			http.Error(w, "Videoschnitt (ffmpeg) fehlt noch – zuerst Einrichtung starten", 400)
+			return
+		}
+		basis := filepath.Join(ausgabeDir(), "_stimmtest")
+		p, _, _, err := sprichMit("Hallo! So klinge ich in deinen Videos. Wie gefällt dir meine Stimme?", basis, nil)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		jsonAntwort(w, map[string]string{"url": dateiURL(p) + "?t=" + fmt.Sprint(time.Now().UnixMilli())})
+	})
+	mux.HandleFunc("/api/einrichtung", func(w http.ResponseWriter, r *http.Request) {
+		jsonAntwort(w, map[string]any{"komponenten": komponenten(), "hardware": hardware(), "stimmen": piperStimmen})
 	})
 
 	mux.HandleFunc("/api/oeffnen", func(w http.ResponseWriter, r *http.Request) {

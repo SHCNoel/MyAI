@@ -272,8 +272,17 @@ func suchbegriffe(frage string) []string {
 
 // recherchiere sucht, liest die besten Seiten und gibt nummerierte Quellen zurück.
 func recherchiere(frage string, log Logger) ([]Quelle, error) {
-	log("Überlege, wonach ich suchen soll ...")
-	anfragen := suchbegriffe(frage)
+	return recherchiereMit(frage, nil, log)
+}
+
+func recherchiereMit(frage string, anfragen []string, log Logger) ([]Quelle, error) {
+	if len(anfragen) == 0 {
+		log("Überlege, wonach ich suchen soll ...")
+		anfragen = suchbegriffe(frage)
+	}
+	if len(anfragen) > 3 {
+		anfragen = anfragen[:3]
+	}
 	var alle []Treffer
 	gesehen := map[string]bool{}
 	for _, q := range anfragen {

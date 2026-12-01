@@ -129,32 +129,32 @@ func platzhalter(basis string, w, h, seed int) (string, error) {
 	return pfad, png.Encode(f, img)
 }
 
-// erstelleBild erzeugt ein Bild und gibt Pfad und Anbieter zurück.
+// erstelleBild malt ein Bild – lokal (stable-diffusion.cpp oder eigenes SD-WebUI) – und gibt Pfad und Quelle zurück.
 func erstelleBild(prompt, basis string, w, h, seed int, log Logger) (string, string) {
-	var anbieter []string
-	switch cfg.BildAnbieter {
-	case "sdwebui":
-		anbieter = []string{"sdwebui"}
-	case "pollinations":
-		anbieter = []string{"pollinations"}
-	default:
-		if sdLaeuft() {
-			anbieter = append(anbieter, "sdwebui")
-		}
-		anbieter = append(anbieter, "pollinations")
+	if log == nil {
+		log = func(string) {}
 	}
-	for _, name := range anbieter {
-		var pfad string
-		var err error
-		if name == "sdwebui" {
-			pfad, err = bildSD(prompt, basis, w, h, seed)
+	if u := os.Getenv("KISTUDIO_SD_URL"); u != "" { // für Tests
+		cfg.SDWebUIURL = u
+		if p, err := bildSD(prompt, basis, w, h, seed); err == nil {
+			return p, "lokal"
+		}
+	}
+	if cfg.BildAnbieter == "sdwebui" || (cfg.BildAnbieter != "lokal" && sdLaeuft()) {
+		if p, err := bildSD(prompt, basis, w, h, seed); err == nil {
+			return p, "sdwebui"
 		} else {
-			pfad, err = bildPollinations(prompt, basis, w, h, seed, log)
+			log("! Eigenes SD-WebUI ging nicht: " + kurzerFehler(err))
 		}
+	}
+	if bilderBereit() {
+		p, err := bildLokal(prompt, basis, w, h, seed, log)
 		if err == nil {
-			return pfad, name
+			return p, "lokal"
 		}
-		log(fmt.Sprintf("! %s ging nicht: %s", name, kurzerFehler(err)))
+		log("! Bild-KI: " + kurz(err.Error(), 300))
+	} else {
+		log("! Die Bild-KI ist noch nicht eingerichtet (Einrichtung → Bilder)")
 	}
 	pfad, _ := platzhalter(basis, w, h, seed)
 	return pfad, "platzhalter"

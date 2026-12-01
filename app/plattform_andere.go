@@ -18,6 +18,8 @@ func ordnerOeffnen(pfad string) {
 
 func arbeitsspeicherGB() float64 { return 16 }
 
+func imBrowserOeffnen(u string) { ordnerOeffnen(u) }
+
 func zeigeFehler(text string) { fmt.Fprintln(os.Stderr, text) }
 
 func appFensterOeffnen(adresse string) {
@@ -27,3 +29,5 @@ func appFensterOeffnen(adresse string) {
 }
 
 func verknuepfungenErstellen() error { return nil }
+
+func fensterStarten(adresse string) int { return 1 }

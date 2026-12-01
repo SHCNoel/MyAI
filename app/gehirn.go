@@ -1,14 +1,16 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
-	"net/url"
-	"os"
+	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -18,227 +20,95 @@ type Msg struct {
 	Content string `json:"content"`
 }
 
-var letzterAnbieter string
+var letzterAnbieter = "lokal"
 
-var anbieterNamen = map[string]string{
-	"claude":       "Claude (API)",
-	"ollama":       "Ollama (lokal)",
-	"llm7":         "LLM7 (gratis)",
-	"pollinations": "Pollinations",
-}
-
-func anbieterClaude(msgs []Msg, system string, maxTok int) (string, error) {
-	if claudeKey == "" {
-		return "", errors.New("kein Claude-Key (claude_key.txt fehlt)")
-	}
-	a, err := httpAnfrage("POST", "https://api.anthropic.com/v1/messages",
-		map[string]string{"x-api-key": claudeKey, "anthropic-version": "2023-06-01"},
-		map[string]any{"model": cfg.ClaudeModell, "max_tokens": maxTok, "system": system, "messages": msgs},
-		6*time.Minute)
-	if err != nil {
-		return "", err
-	}
-	if a.Status != 200 {
-		return "", fmt.Errorf("Claude-Fehler %d: %s", a.Status, kurz(string(a.Daten), 300))
-	}
-	var r struct {
-		Content []struct {
-			Type string
-			Text string
-		}
-	}
-	if err := json.Unmarshal(a.Daten, &r); err != nil {
-		return "", err
-	}
-	var sb strings.Builder
-	for _, b := range r.Content {
-		if b.Type == "text" {
-			sb.WriteString(b.Text)
-		}
-	}
-	return sb.String(), nil
-}
-
-func ollamaLaeuft() bool {
-	a, err := httpAnfrage("GET", cfg.OllamaURL+"/api/tags", nil, nil, 2*time.Second)
-	return err == nil && a.Status == 200
-}
+var anbieterNamen = map[string]string{"lokal": "Eigenes Gehirn (lokal)"}
 
 var denkTeil = regexp.MustCompile(`(?s)<think>.*?</think>`)
 
-func anbieterOllama(msgs []Msg, system string, maxTok int) (string, error) {
-	alle := append([]Msg{{"system", system}}, msgs...)
-	a, err := httpAnfrage("POST", cfg.OllamaURL+"/api/chat", nil,
-		map[string]any{"model": cfg.OllamaModell, "messages": alle, "stream": false, "think": false,
-			"options": map[string]any{"num_predict": maxTok, "num_ctx": 8192}},
-		15*time.Minute)
-	if err != nil {
-		return "", err
-	}
-	if a.Status != 200 {
-		return "", fmt.Errorf("Ollama-Fehler %d: %s", a.Status, kurz(string(a.Daten), 300))
-	}
-	var r struct{ Message struct{ Content string } }
-	if err := json.Unmarshal(a.Daten, &r); err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(denkTeil.ReplaceAllString(r.Message.Content, "")), nil
+// denkFilter entfernt <think>…</think> auch beim Live-Mitschreiben.
+type denkFilter struct {
+	roh strings.Builder
 }
 
-func chatAntwortLesen(daten []byte) (string, error) {
-	var r struct {
-		Choices []struct{ Message struct{ Content string } }
+func (d *denkFilter) sauber() string {
+	t := d.roh.String()
+	t = denkTeil.ReplaceAllString(t, "")
+	if i := strings.Index(t, "<think>"); i >= 0 { // noch offen
+		t = t[:i]
 	}
-	if err := json.Unmarshal(daten, &r); err != nil {
-		return "", err
-	}
-	if len(r.Choices) == 0 || strings.TrimSpace(r.Choices[0].Message.Content) == "" {
-		return "", errors.New("leere Antwort")
-	}
-	return denkTeil.ReplaceAllString(r.Choices[0].Message.Content, ""), nil
+	return strings.TrimLeft(t, "\n ")
 }
 
-func llm7Basis() string {
-	if u := os.Getenv("KISTUDIO_LLM7_URL"); u != "" {
-		return u
-	}
-	return "https://api.llm7.io"
-}
-
-// LLM7: gratis, ohne Konto und ohne Key (ca. 30 Anfragen pro Minute)
-func anbieterLLM7(msgs []Msg, system string, maxTok int) (string, error) {
-	alle := append([]Msg{{"system", system}}, msgs...)
-	var modelle []string
-	for _, m := range []string{cfg.LLM7Modell, "gpt-4.1-nano-2025-04-14", "default", "fast"} {
-		if m != "" && !slices.Contains(modelle, m) {
-			modelle = append(modelle, m)
-		}
-	}
-	var letzter error
-	for _, m := range modelle {
-		for versuch := 0; versuch < 3; versuch++ {
-			a, err := httpAnfrage("POST", llm7Basis()+"/v1/chat/completions",
-				map[string]string{"Authorization": "Bearer unused"},
-				map[string]any{"model": m, "messages": alle, "max_tokens": maxTok}, 5*time.Minute)
-			if err != nil {
-				return "", err
-			}
-			if a.Status == 429 || a.Status >= 500 {
-				letzter = fmt.Errorf("LLM7 ausgelastet (HTTP %d)", a.Status)
-				time.Sleep(time.Duration(4+versuch*6) * time.Second)
-				continue
-			}
-			if a.Status != 200 {
-				letzter = fmt.Errorf("LLM7 HTTP %d: %s", a.Status, kurz(string(a.Daten), 200))
-				break // nächstes Modell
-			}
-			return chatAntwortLesen(a.Daten)
-		}
-	}
-	return "", letzter
-}
-
-// Pollinations: mit Key über die neue Schnittstelle, sonst über die alten Gratis-Adressen
-func anbieterPollinations(msgs []Msg, system string, maxTok int) (string, error) {
-	alle := append([]Msg{{"system", system}}, msgs...)
-	if pollKey != "" {
-		a, err := httpAnfrage("POST", "https://gen.pollinations.ai/v1/chat/completions",
-			map[string]string{"Authorization": "Bearer " + pollKey},
-			map[string]any{"model": "openai", "messages": alle}, 5*time.Minute)
-		if err != nil {
-			return "", err
-		}
-		if a.Status != 200 {
-			return "", fmt.Errorf("Pollinations HTTP %d: %s", a.Status, kurz(string(a.Daten), 200))
-		}
-		return chatAntwortLesen(a.Daten)
-	}
-	var fehler []string
-	if a, err := httpAnfrage("POST", "https://text.pollinations.ai/openai", nil,
-		map[string]any{"model": "openai", "messages": alle}, 5*time.Minute); err == nil {
-		if a.Status == 200 {
-			if t, err := chatAntwortLesen(a.Daten); err == nil {
-				return t, nil
-			}
-		}
-		fehler = append(fehler, fmt.Sprintf("HTTP %d", a.Status))
-	} else {
-		fehler = append(fehler, kurzerFehler(err))
-	}
-	// einfache GET-Variante (nur für kurze Anfragen)
-	var sb strings.Builder
-	sb.WriteString(system + "\n\n")
-	for _, m := range msgs {
-		sb.WriteString(m.Role + ": " + m.Content + "\n\n")
-	}
-	p := []rune(sb.String())
-	if len(p) > 1800 {
-		p = p[len(p)-1800:]
-	}
-	for _, basis := range []string{"https://text.pollinations.ai/", "https://gen.pollinations.ai/text/"} {
-		a, err := httpAnfrage("GET", basis+url.PathEscape(string(p)), nil, nil, 5*time.Minute)
-		if err == nil && a.Status == 200 && len(strings.TrimSpace(string(a.Daten))) > 0 && !strings.HasPrefix(strings.TrimSpace(string(a.Daten)), "{\"error") {
-			return string(a.Daten), nil
-		}
-		if err != nil {
-			fehler = append(fehler, kurzerFehler(err))
-		} else {
-			fehler = append(fehler, fmt.Sprintf("HTTP %d", a.Status))
-		}
-	}
-	return "", errors.New("Pollinations: " + strings.Join(fehler, ", "))
-}
-
-func reihenfolge() []string {
-	if cfg.TextAnbieter != "auto" && cfg.TextAnbieter != "" {
-		return []string{cfg.TextAnbieter}
-	}
-	var r []string
-	if claudeKey != "" {
-		r = append(r, "claude")
-	}
-	if ollamaLaeuft() {
-		r = append(r, "ollama")
-	}
-	if pollKey != "" {
-		return append(r, "pollinations", "llm7")
-	}
-	return append(r, "llm7", "pollinations")
-}
-
-// frage stellt eine Frage an das beste verfügbare Gehirn.
-func frage(msgs []Msg, system string, maxTok int) (string, error) {
+// frageStream fragt das lokale Gehirn und meldet den Text live (teil wird mit dem bisherigen Gesamttext aufgerufen).
+func frageStream(msgs []Msg, system string, maxTok int, teil func(string)) (string, error) {
 	if system == "" {
-		system = "Du bist ein hilfreicher Assistent. Antworte auf Deutsch."
+		system = chatSystem
 	}
-	var fehler []string
-	for _, name := range reihenfolge() {
-		var txt string
-		var err error
-		switch name {
-		case "claude":
-			txt, err = anbieterClaude(msgs, system, maxTok)
-		case "ollama":
-			txt, err = anbieterOllama(msgs, system, maxTok)
-		case "llm7":
-			txt, err = anbieterLLM7(msgs, system, maxTok)
-		case "pollinations":
-			txt, err = anbieterPollinations(msgs, system, maxTok)
-		default:
-			err = errors.New("unbekannter Anbieter")
-		}
-		if err == nil && strings.TrimSpace(txt) != "" {
-			letzterAnbieter = name
-			return strings.TrimSpace(txt), nil
-		}
-		if err == nil {
-			err = errors.New("leere Antwort")
-		}
-		fehler = append(fehler, anbieterNamen[name]+": "+kurzerFehler(err))
+	if err := ollamaStarten(); err != nil {
+		return "", err
 	}
-	return "", errors.New("Kein KI-Gehirn erreichbar:\n  " + strings.Join(fehler, "\n  ") +
-		"\n\nTipp: In den Einstellungen „Gratis-Gehirn auf deinem PC installieren“ klicken – dann läuft alles ohne Internet-Dienste und ohne Limit.")
+	alle := append([]Msg{{"system", system}}, msgs...)
+	body, _ := json.Marshal(map[string]any{"model": cfg.OllamaModell, "messages": alle, "stream": true, "think": false,
+		"options": map[string]any{"num_predict": maxTok, "num_ctx": 8192, "temperature": 0.6}})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "POST", ollamaURL()+"/api/chat", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("Gehirn nicht erreichbar: %s", kurzerFehler(err))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		d, _ := io.ReadAll(resp.Body)
+		if strings.Contains(string(d), "not found") {
+			return "", errors.New("das KI-Modell fehlt noch – bitte „Einrichtung“ starten")
+		}
+		return "", fmt.Errorf("Gehirn-Fehler %d: %s", resp.StatusCode, kurz(string(d), 200))
+	}
+	var f denkFilter
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	letztes := time.Time{}
+	for sc.Scan() {
+		var z struct {
+			Message struct{ Content string }
+			Done    bool
+			Error   string
+		}
+		if json.Unmarshal(sc.Bytes(), &z) != nil {
+			continue
+		}
+		if z.Error != "" {
+			return "", errors.New("Gehirn: " + z.Error)
+		}
+		f.roh.WriteString(z.Message.Content)
+		if teil != nil && time.Since(letztes) > 120*time.Millisecond {
+			letztes = time.Now()
+			teil(f.sauber())
+		}
+		if z.Done {
+			break
+		}
+	}
+	txt := strings.TrimSpace(f.sauber())
+	if txt == "" {
+		return "", errors.New("das Gehirn hat leer geantwortet – nochmal versuchen")
+	}
+	if teil != nil {
+		teil(txt)
+	}
+	letzterAnbieter = "lokal"
+	return txt, nil
 }
+
+// frage stellt eine Frage an das lokale Gehirn (ohne Live-Anzeige).
+func frage(msgs []Msg, system string, maxTok int) (string, error) {
+	return frageStream(msgs, system, maxTok, nil)
+}
+
+func reihenfolge() []string { return []string{"lokal"} }
 
 func frageText(text, system string, maxTok int) (string, error) {
 	return frage([]Msg{{"user", text}}, system, maxTok)
@@ -341,7 +211,7 @@ func bildPromptVerbessern(beschreibung string) string {
 	return kurz(zeile, 900)
 }
 
-const persona = "Du bist das Gehirn von „KI-Studio“, einer persönlichen KI-App auf dem PC des Nutzers. " +
+const persona = "Du bist „MyAI“, die eigene KI des Nutzers. Du läufst komplett lokal auf seinem PC – ohne fremde KI-Dienste. " +
 	"Du hast ein Gedächtnis (du merkst dir Wichtiges über den Nutzer), einen Wissensspeicher (Dateien, Links und Recherchen, die er dir gezeigt hat) " +
 	"und kannst im Internet recherchieren – die App macht das automatisch für dich und gibt dir die Ergebnisse unten mit. " +
 	"Du antwortest auf Deutsch (ausser der Nutzer schreibt anders), locker, klar und direkt. Der Nutzer schreibt oft Schweizerdeutsch und mit Tippfehlern – versteh, was er meint. " +

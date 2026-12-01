@@ -6,13 +6,13 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -418,30 +418,20 @@ func sprich(text, basis string, edgeKaputt *bool) (string, error) {
 	return p, err
 }
 
-// sprichMit erzeugt eine Audiodatei und gibt Pfad und benutzte Stimme zurück.
-// Reihenfolge: Fish Audio (falls eingerichtet) -> Microsoft-Neuralstimme -> Windows-Stimme
-func sprichMit(text, basis string, edgeKaputt *bool) (string, string, []Wort, error) {
+// sprichMit erzeugt eine Audiodatei und gibt Pfad, Stimme und Wort-Zeiten zurück.
+// Alles lokal: Piper (eigene Neural-Stimme) -> Windows-Stimme als Ersatz.
+func sprichMit(text, basis string, _ *bool) (string, string, []Wort, error) {
 	var fehler []string
-	if cfg.StimmenAnbieter == "fish" || (cfg.StimmenAnbieter == "auto" && fishBereit()) {
-		pfad := basis + ".mp3"
-		err := fishTTS(text, pfad)
-		if err == nil {
-			return pfad, "Fish Audio (Stimme " + fishID(cfg.FishStimme) + ")", nil, nil
+	if ffmpegBereit(nil) == nil {
+		if p, w, err := piperSzene(text, basis); err == nil {
+			return p, "Piper – " + aktuelleStimme().Name, w, nil
+		} else {
+			fehler = append(fehler, err.Error())
 		}
-		fehler = append(fehler, err.Error())
-	}
-	if !*edgeKaputt {
-		pfad := basis + ".mp3"
-		woerter, err := edgeTTS(text, cfg.Stimme, cfg.SprechTempo, pfad)
-		if err == nil {
-			return pfad, "Microsoft-Neuralstimme " + cfg.Stimme, woerter, nil
-		}
-		fehler = append(fehler, "Microsoft-Stimme: "+kurzerFehler(err))
-		*edgeKaputt = true // für den Rest des Videos direkt die Ersatzstimme nehmen
 	}
 	pfad := basis + ".wav"
-	if err := windowsTTS(text, cfg.Stimme, pfad); err == nil {
-		return pfad, "Windows-Stimme", nil, nil
+	if err := windowsTTS(text, "de", pfad); err == nil {
+		return pfad, "Windows-Stimme (Ersatz)", nil, nil
 	} else {
 		fehler = append(fehler, err.Error())
 	}

@@ -11,15 +11,31 @@ import (
 	"time"
 )
 
-const VERSION = "v6"
+const VERSION = "v7"
 
 func main() {
+	if len(os.Args) >= 3 && os.Args[1] == "--selbsttest" {
+		os.Exit(selbsttest(os.Args[2]))
+	}
+	if len(os.Args) >= 3 && os.Args[1] == "--fenster" {
+		ladeConfig()
+		os.Exit(fensterStarten(os.Args[2]))
+	}
+	if selbstInstallieren() {
+		return
+	}
 	if p := os.Getenv("KISTUDIO_ICO_EXPORT"); p != "" {
 		_ = os.WriteFile(p, iconICO(), 0o644)
 		return
 	}
 	ladeConfig()
 	gedaechtnisLaden()
+	altesAufraeumen()
+	defer ollamaStoppen()
+	go func() {
+		time.Sleep(8 * time.Second)
+		updatePruefen()
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			fehlerLoggen(fmt.Sprintf("Absturz: %v\n%s", r, debug.Stack()))

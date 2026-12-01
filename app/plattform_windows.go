@@ -28,6 +28,10 @@ func arbeitsspeicherGB() float64 {
 	return float64(m.Total) / (1 << 30)
 }
 
+func imBrowserOeffnen(u string) {
+	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", u).Start()
+}
+
 func ordnerOeffnen(pfad string) {
 	_ = exec.Command("explorer", pfad).Start()
 }
@@ -58,8 +62,23 @@ func findeBrowser() string {
 	return ""
 }
 
-// appFensterOeffnen öffnet die Oberfläche als eigenes App-Fenster (ohne Tabs und Adressleiste).
+// appFensterOeffnen öffnet die App in einem echten Fenster (WebView2). Klappt das nicht, Edge-App-Modus.
 func appFensterOeffnen(adresse string) {
+	if exe, err := os.Executable(); err == nil && os.Getenv("KISTUDIO_KEIN_WEBVIEW") == "" {
+		cmd := exec.Command(exe, "--fenster", adresse)
+		cmd.Env = append(os.Environ(), "KISTUDIO_DIR="+appDir)
+		if err := cmd.Start(); err == nil {
+			err = cmd.Wait()
+			if err == nil {
+				return // Fenster normal geschlossen
+			}
+			fehlerLoggen("Fenster: " + err.Error() + " – nehme Edge-App-Modus")
+		}
+	}
+	edgeFenster(adresse)
+}
+
+func edgeFenster(adresse string) {
 	browser := findeBrowser()
 	if browser == "" {
 		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", adresse).Start()

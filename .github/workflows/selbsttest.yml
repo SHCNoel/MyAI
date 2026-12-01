@@ -1,0 +1,32 @@
+name: Selbsttest auf Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/selbsttest.yml"]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: App bauen
+        working-directory: app
+        run: go build -o test.exe .
+      - name: Selbsttest (alles einrichten und ausprobieren)
+        working-directory: app
+        env:
+          KISTUDIO_DIR: ${{ runner.temp }}\myai
+          KISTUDIO_MODELL: qwen3:1.7b
+        run: .\test.exe --selbsttest "${{ runner.temp }}\ergebnis"
+      - name: Ergebnis hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selbsttest
+          path: ${{ runner.temp }}\ergebnis

@@ -43,6 +43,9 @@ func ffmpegBereit(log Logger) error {
 	if runtime.GOOS != "windows" {
 		return errors.New("ffmpeg nicht gefunden – bitte installieren")
 	}
+	if log == nil {
+		return errors.New("Videoschnitt ist noch nicht eingerichtet")
+	}
 	log("Einmaliger Download des Schnittprogramms (ffmpeg, ca. 100 MB) ...")
 	quellen := []string{
 		"https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",

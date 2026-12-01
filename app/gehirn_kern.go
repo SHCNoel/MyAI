@@ -84,7 +84,7 @@ func enthaeltEins(s string, liste []string) bool {
 }
 
 // denke beantwortet Chat-, Text- und Code-Anfragen mit allem, was das Gehirn hat.
-func denke(art string, verlauf []Msg, recherche string, anhaenge []Anhang, log Logger) (map[string]any, error) {
+func denke(art string, verlauf []Msg, recherche string, anhaenge []Anhang, log Logger, teil func(string)) (map[string]any, error) {
 	if len(verlauf) > 40 {
 		verlauf = verlauf[len(verlauf)-40:]
 	}
@@ -147,13 +147,36 @@ func denke(art string, verlauf []Msg, recherche string, anhaenge []Anhang, log L
 		zusatz = append(zusatz, sb.String())
 	}
 
-	// 4) Recherche im Internet
-	if recherche == "an" || (recherche != "aus" && art != "code" && braucheRecherche(nachricht)) {
+	// 4) Planen: Recherche? Bilder?
+	var plan Plan
+	if art != "code" && recherche != "aus" {
+		log("Überlege ...")
+		vorher := ""
+		if len(verlauf) >= 3 {
+			vorher = verlauf[len(verlauf)-3].Content
+		}
+		plan = plane(nachricht, vorher)
+	}
+	if recherche == "an" {
+		plan.Recherche = true
+	}
+	var bilder []WebBild
+	bilderFertig := make(chan struct{})
+	if plan.Bilder {
+		go func() {
+			log("Suche passende Bilder: „" + plan.Bildsuche + "“")
+			bilder = webBilder(plan.Bildsuche, 4)
+			close(bilderFertig)
+		}()
+	} else {
+		close(bilderFertig)
+	}
+	if plan.Recherche {
 		frage := nachricht
-		if len([]rune(frage)) < 40 && len(verlauf) >= 3 { // kurze Nachfrage -> Zusammenhang mitnehmen
+		if len([]rune(frage)) < 40 && len(verlauf) >= 3 {
 			frage = kurz(verlauf[len(verlauf)-3].Content, 200) + " → " + frage
 		}
-		if q, err := recherchiere(frage, log); err == nil {
+		if q, err := recherchiereMit(frage, plan.Suchen, log); err == nil {
 			for i := range q {
 				q[i].Nr = len(quellen) + 1
 				quellen = append(quellen, q[i])
@@ -163,6 +186,10 @@ func denke(art string, verlauf []Msg, recherche string, anhaenge []Anhang, log L
 		} else {
 			log("! Recherche ging nicht: " + err.Error())
 		}
+	}
+	<-bilderFertig
+	if len(bilder) > 0 {
+		zusatz = append(zusatz, fmt.Sprintf("Die App zeigt dem Nutzer zu deiner Antwort %d passende Fotos an. Du musst sie nicht beschreiben oder verlinken.", len(bilder)))
 	}
 
 	// 5) Antworten
@@ -174,7 +201,7 @@ func denke(art string, verlauf []Msg, recherche string, anhaenge []Anhang, log L
 		basis, maxTok = codeSystem, 12000
 	}
 	log("Schreibe Antwort ...")
-	txt, err := frage(verlauf, baueSystem(basis, nachricht, zusatz...), maxTok)
+	txt, err := frageStream(verlauf, baueSystem(basis, nachricht, zusatz...), maxTok, teil)
 	if err != nil {
 		return nil, err
 	}
@@ -216,6 +243,9 @@ func denke(art string, verlauf []Msg, recherche string, anhaenge []Anhang, log L
 	}
 	if len(notizen) > 0 {
 		erg["notizen"] = notizen
+	}
+	if len(bilder) > 0 {
+		erg["bilder"] = bilder
 	}
 	return erg, nil
 }
