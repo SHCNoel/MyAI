@@ -1,7 +1,7 @@
 1 ICON "app.ico"
 1 VERSIONINFO
-FILEVERSION 9,0,0,0
-PRODUCTVERSION 9,0,0,0
+FILEVERSION 10,0,0,0
+PRODUCTVERSION 10,0,0,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -11,9 +11,9 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "KI-Studio"
       VALUE "FileDescription", "KI-Studio"
-      VALUE "FileVersion", "9.0"
+      VALUE "FileVersion", "10.0"
       VALUE "ProductName", "KI-Studio"
-      VALUE "ProductVersion", "9.0"
+      VALUE "ProductVersion", "10.0"
       VALUE "OriginalFilename", "KI-Studio.exe"
     END
   END

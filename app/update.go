@@ -20,6 +20,8 @@ import (
 
 const updateRepo = "SHCNoel/MyAI"
 
+var fensterProzess *os.Process
+
 type UpdateInfo struct {
 	Verfuegbar bool   `json:"verfuegbar"`
 	Version    string `json:"version"`
@@ -155,7 +157,13 @@ func updateInstallieren(log Logger) error {
 	}
 	go func() {
 		time.Sleep(800 * time.Millisecond)
+		// Altes Fenster und alles Alte sauber schliessen, bevor die neue Version startet
+		if fensterProzess != nil {
+			_ = fensterProzess.Kill()
+		}
 		ollamaStoppen()
+		_ = os.Remove(filepath.Join(appDir, ".laeuft"))
+		time.Sleep(500 * time.Millisecond)
 		cmd := exec.Command(exe)
 		cmd.Dir = filepath.Dir(exe)
 		_ = cmd.Start()

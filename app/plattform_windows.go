@@ -89,6 +89,7 @@ func appFensterOeffnen(adresse string) {
 		cmd := exec.Command(exe, "--fenster", adresse)
 		cmd.Env = append(os.Environ(), "KISTUDIO_DIR="+appDir)
 		if err := cmd.Start(); err == nil {
+			fensterProzess = cmd.Process
 			err = cmd.Wait()
 			if err == nil {
 				return // Fenster normal geschlossen
@@ -119,7 +120,10 @@ func edgeFenster(adresse string) {
 		"--disable-features=Translate,msEdgeSidebarV2,msUndersideButton,EdgeCollections",
 	)
 	start := time.Now()
-	if err := cmd.Start(); err != nil {
+	if err := cmd.Start(); err == nil {
+		fensterProzess = cmd.Process
+	}
+	if cmd.Process == nil {
 		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", adresse).Start()
 		wartenBisGeschlossen()
 		return

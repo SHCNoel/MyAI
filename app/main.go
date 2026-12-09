@@ -8,10 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"time"
 )
 
-const VERSION = "v9"
+const VERSION = "v10"
 
 func main() {
 	if len(os.Args) >= 3 && os.Args[1] == "--selbsttest" {
@@ -73,7 +74,20 @@ func main() {
 	}
 	_ = os.WriteFile(filepath.Join(appDir, ".laeuft"), []byte(adresse), 0o644)
 	defer os.Remove(filepath.Join(appDir, ".laeuft"))
+	if exe, err := os.Executable(); err == nil && strings.EqualFold(filepath.Dir(exe), installOrdner()) {
+		_ = os.WriteFile(filepath.Join(appDir, ".version"), []byte(VERSION), 0o644)
+	}
 	appFensterOeffnen(adresse)
+	// Fenster zu, aber z.B. die Einrichtung lädt noch? Dann im Hintergrund fertig machen.
+	for {
+		jobsMu.Lock()
+		aktiv := aktiveJobs
+		jobsMu.Unlock()
+		if aktiv == 0 {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
 }
 
 // wartenBisGeschlossen beendet das Programm, sobald das App-Fenster zu ist

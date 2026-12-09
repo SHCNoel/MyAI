@@ -74,12 +74,22 @@ func entpacke(zipPfad, ziel string, log Logger) error {
 }
 
 func ladeUndEntpacke(url, ziel string, log Logger) error {
-	tmp := filepath.Join(toolsDir(), "_download.zip")
-	defer os.Remove(tmp)
-	if err := herunterladen(url, tmp, log); err != nil {
+	h := 0
+	for _, c := range url {
+		h = h*31 + int(c)
+	}
+	tmp := filepath.Join(toolsDir(), fmt.Sprintf("_download_%x.zip", uint32(h)))
+	if !existiert(tmp) {
+		if err := herunterladen(url, tmp, log); err != nil {
+			return err // .part bleibt liegen -> beim nächsten Mal wird fortgesetzt
+		}
+	}
+	if err := entpacke(tmp, ziel, log); err != nil {
+		os.Remove(tmp) // kaputtes ZIP -> nächstes Mal neu laden
 		return err
 	}
-	return entpacke(tmp, ziel, log)
+	os.Remove(tmp)
+	return nil
 }
 
 func findeDatei(dir string, namen ...string) string {
@@ -289,7 +299,7 @@ func gehirnEinrichten(log Logger) error {
 			return fmt.Errorf("Ollama-Download: %w", err)
 		}
 		if ollamaExe() == "" {
-			return errors.New("ollama.exe nicht im Download gefunden")
+			return errors.New("ollama.exe fehlt nach dem Entpacken – vermutlich hat ein Virenscanner sie blockiert. Bitte in Windows-Sicherheit → Schutzverlauf prüfen und „Zulassen“ wählen, dann nochmal einrichten")
 		}
 	}
 	modell, grund := waehleModell()
@@ -640,6 +650,7 @@ func einrichten(was string, log Logger) (any, error) {
 		}
 		log("── " + name + " einrichten ──")
 		if err := s.f(log); err != nil {
+			fehlerLoggen("Einrichtung " + s.id + ": " + err.Error())
 			log("! " + name + ": " + err.Error())
 			fehler = append(fehler, name+": "+err.Error())
 			continue

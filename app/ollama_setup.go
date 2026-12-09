@@ -20,19 +20,37 @@ func herunterladen(quelle, ziel string, log Logger) error {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", quelle, nil)
 	req.Header.Set("User-Agent", "KI-Studio/"+VERSION)
+	// Abgebrochenen Download fortsetzen statt neu anzufangen
+	var schon int64
+	if st, err := os.Stat(ziel + ".part"); err == nil && st.Size() > 0 {
+		schon = st.Size()
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", schon))
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
+	if resp.StatusCode == 416 && schon > 0 { // war schon fertig
+		return os.Rename(ziel+".part", ziel)
+	}
+	if resp.StatusCode != 200 && resp.StatusCode != 206 {
 		return fmt.Errorf("Download HTTP %d", resp.StatusCode)
 	}
-	f, err := os.Create(ziel + ".part")
+	var f *os.File
+	if resp.StatusCode == 206 {
+		f, err = os.OpenFile(ziel+".part", os.O_APPEND|os.O_WRONLY, 0o644)
+		if log != nil {
+			log(fmt.Sprintf("Setze Download fort (%d MB waren schon da) ...", schon>>20))
+		}
+	} else {
+		schon = 0
+		f, err = os.Create(ziel + ".part")
+	}
 	if err != nil {
 		return err
 	}
-	gesamt, fertig, letzte := resp.ContentLength, int64(0), -1
+	gesamt, fertig, letzte := resp.ContentLength+schon, schon, -1
 	buf := make([]byte, 256*1024)
 	for {
 		n, rerr := resp.Body.Read(buf)
