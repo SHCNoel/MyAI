@@ -131,6 +131,31 @@ func selbsttest(ausgabe string) int {
 		return "", fmt.Errorf("Oberfläche hat sich nach 120s nicht gemeldet")
 	})
 
+	pruefe("speicherorte", func() (string, error) {
+		neuKI := filepath.Join(filepath.Dir(appDir), "neuer-ort", "MyAI-KI")
+		neuAus := filepath.Join(filepath.Dir(appDir), "neuer-ort", "Dateien")
+		vorher := ordnerGroesse(toolsDir())
+		if _, err := speicherortAendern("ki", neuKI, true, log); err != nil {
+			return "", err
+		}
+		if _, err := speicherortAendern("ausgabe", neuAus, true, log); err != nil {
+			return "", err
+		}
+		if toolsDir() != neuKI || ausgabeDir() != neuAus {
+			return "", fmt.Errorf("Ordner nicht übernommen: %s / %s", toolsDir(), ausgabeDir())
+		}
+		for _, k := range komponenten() {
+			if !k.Bereit {
+				return "", fmt.Errorf("%s nach dem Umzug nicht bereit", k.ID)
+			}
+		}
+		a, err := frageText("Sag kurz Hallo.", "", 40)
+		if err != nil {
+			return "", fmt.Errorf("Gehirn am neuen Ort: %w", err)
+		}
+		return fmt.Sprintf("%.1f GB verschoben, Gehirn sagt: %s", float64(vorher)/(1<<30), kurz(a, 60)), nil
+	})
+
 	b, _ := json.MarshalIndent(ergebnis, "", "  ")
 	_ = os.WriteFile(filepath.Join(ausgabe, "ergebnis.json"), b, 0o644)
 	fmt.Println(string(b))

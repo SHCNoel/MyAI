@@ -22,6 +22,8 @@ type Config struct {
 	FishModell             string  `json:"fish_modell"`
 	Stimme                 string  `json:"stimme"`
 	SprechTempo            string  `json:"sprech_tempo"`
+	AusgabeOrdner          string  `json:"ausgabe_ordner"`
+	KIOrdner               string  `json:"ki_ordner"`
 	DazulernenAus          bool    `json:"dazulernen_aus"`
 	AutoMusikAus           bool    `json:"auto_musik_aus"`
 	CodeKontrolleAus       bool    `json:"code_kontrolle_aus"`
@@ -121,5 +123,11 @@ func ladeConfig() {
 	}
 }
 
-func ausgabeDir() string { return filepath.Join(appDir, "ausgabe") }
-func musikDir() string   { return filepath.Join(appDir, "musik") }
+func ausgabeDir() string {
+	if cfg.AusgabeOrdner != "" {
+		_ = os.MkdirAll(cfg.AusgabeOrdner, 0o755)
+		return cfg.AusgabeOrdner
+	}
+	return filepath.Join(appDir, "ausgabe")
+}
+func musikDir() string { return filepath.Join(appDir, "musik") }

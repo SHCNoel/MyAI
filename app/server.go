@@ -76,12 +76,13 @@ type JobAnfrage struct {
 		Verbessern bool   `json:"verbessern"`
 		Recherche  string `json:"recherche"`
 		Komponente string `json:"komponente"`
+		Ziel       string `json:"ziel"`
 	} `json:"optionen"`
 	Anhaenge []Anhang `json:"anhaenge"`
 }
 
 func dateiURL(abs string) string {
-	rel, err := filepath.Rel(appDir, abs)
+	rel, err := filepath.Rel(ausgabeDir(), abs)
 	if err != nil {
 		return ""
 	}
@@ -140,7 +141,7 @@ func letzteNutzerNachricht(v []Msg) string {
 
 func fuehreAus(a JobAnfrage, log Logger, teil func(string)) (any, error) {
 	auftrag := letzteNutzerNachricht(a.Verlauf)
-	if auftrag == "" && a.Art != "status" && a.Art != "setup" {
+	if auftrag == "" && a.Art != "status" && a.Art != "setup" && a.Art != "umzug" {
 		return nil, errors.New("leere Nachricht")
 	}
 	o := a.Optionen
@@ -216,6 +217,9 @@ func fuehreAus(a JobAnfrage, log Logger, teil func(string)) (any, error) {
 
 	case "status":
 		return map[string]any{"zeilen": statusPruefen(log)}, nil
+
+	case "umzug":
+		return speicherortAendern(o.Komponente, o.Ziel, true, log)
 
 	case "setup":
 		was := o.Komponente
@@ -332,7 +336,11 @@ func router() http.Handler {
 	})
 
 	mux.HandleFunc("/datei/", func(w http.ResponseWriter, r *http.Request) {
-		abs := filepath.Join(appDir, filepath.FromSlash(strings.TrimPrefix(r.URL.Path, "/datei/")))
+		rel := filepath.FromSlash(strings.TrimPrefix(r.URL.Path, "/datei/"))
+		abs := filepath.Join(ausgabeDir(), rel)
+		if !existiert(abs) && strings.HasPrefix(filepath.ToSlash(rel), "ausgabe/") { // Links aus älteren Versionen
+			abs = filepath.Join(ausgabeDir(), strings.TrimPrefix(filepath.ToSlash(rel), "ausgabe/"))
+		}
 		if !innerhalb(ausgabeDir(), abs) {
 			http.Error(w, "verboten", http.StatusForbidden)
 			return
@@ -688,6 +696,40 @@ func router() http.Handler {
 		}
 		jsonAntwort(w, map[string]string{"url": dateiURL(p) + "?t=" + fmt.Sprint(time.Now().UnixMilli())})
 	})
+	mux.HandleFunc("/api/speicherorte", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var a struct {
+				Art, Pfad string
+			}
+			_ = jsonLesen(r, &a)
+			if _, err := speicherortAendern(a.Art, a.Pfad, false, nil); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+		}
+		jsonAntwort(w, speicherorte())
+	})
+	mux.HandleFunc("/api/ordner/waehlen", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ Art string }
+		_ = jsonLesen(r, &a)
+		titel := map[string]string{"ki": "Wo soll die KI gespeichert werden? (braucht 5–9 GB)", "ausgabe": "Wo sollen deine fertigen Videos, Bilder und Dateien landen?"}[a.Art]
+		start := map[string]string{"ki": toolsDir(), "ausgabe": ausgabeDir()}[a.Art]
+		p, err := ordnerWaehlen(titel, start)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		if p == "" {
+			jsonAntwort(w, map[string]any{"abgebrochen": true})
+			return
+		}
+		if a.Art == "ki" && !strings.EqualFold(filepath.Base(p), "MyAI-KI") && !strings.EqualFold(filepath.Clean(p), filepath.Clean(toolsDir())) {
+			if eintraege, _ := os.ReadDir(p); len(eintraege) > 0 { // nie direkt in einen vollen Ordner – eigener Unterordner
+				p = filepath.Join(p, "MyAI-KI")
+			}
+		}
+		jsonAntwort(w, map[string]any{"pfad": p, "frei_gb": freierPlatzGB(filepath.Dir(p))})
+	})
 	mux.HandleFunc("/api/einrichtung", func(w http.ResponseWriter, r *http.Request) {
 		jsonAntwort(w, map[string]any{"komponenten": komponenten(), "hardware": hardware(), "stimmen": piperStimmen})
 	})
@@ -698,10 +740,18 @@ func router() http.Handler {
 		}
 		_ = jsonLesen(r, &a)
 		p := a.Pfad
+		switch p {
+		case "ausgabe":
+			p = ausgabeDir()
+		case "musik":
+			p = musikDir()
+		case "ki", "tools":
+			p = toolsDir()
+		}
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(appDir, p)
 		}
-		if !innerhalb(appDir, p) {
+		if !innerhalb(appDir, p) && !innerhalb(ausgabeDir(), p) && !innerhalb(toolsDir(), p) {
 			http.Error(w, "verboten", 403)
 			return
 		}

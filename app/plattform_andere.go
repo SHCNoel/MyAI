@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"syscall"
 )
 
 func versteckeFenster(cmd *exec.Cmd) {}
@@ -19,6 +21,17 @@ func ordnerOeffnen(pfad string) {
 func arbeitsspeicherGB() float64 { return 16 }
 
 func imBrowserOeffnen(u string) { ordnerOeffnen(u) }
+
+func freierPlatzGB(pfad string) float64 {
+	for pfad != "" && !existiert(pfad) {
+		pfad = filepath.Dir(pfad)
+	}
+	var s syscall.Statfs_t
+	if syscall.Statfs(pfad, &s) != nil {
+		return 0
+	}
+	return float64(s.Bavail) * float64(s.Bsize) / (1 << 30)
+}
 
 func zeigeFehler(text string) { fmt.Fprintln(os.Stderr, text) }
 

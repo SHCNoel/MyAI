@@ -28,6 +28,27 @@ func arbeitsspeicherGB() float64 {
 	return float64(m.Total) / (1 << 30)
 }
 
+func freierPlatzGB(pfad string) float64 {
+	for pfad != "" && !existiert(pfad) {
+		neu := filepath.Dir(pfad)
+		if neu == pfad {
+			break
+		}
+		pfad = neu
+	}
+	p, err := syscall.UTF16PtrFromString(pfad)
+	if err != nil {
+		return 0
+	}
+	var frei, gesamt, ganzFrei uint64
+	r, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetDiskFreeSpaceExW").Call(uintptr(unsafe.Pointer(p)),
+		uintptr(unsafe.Pointer(&frei)), uintptr(unsafe.Pointer(&gesamt)), uintptr(unsafe.Pointer(&ganzFrei)))
+	if r == 0 {
+		return 0
+	}
+	return float64(frei) / (1 << 30)
+}
+
 func imBrowserOeffnen(u string) {
 	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", u).Start()
 }

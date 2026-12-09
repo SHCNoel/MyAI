@@ -24,6 +24,9 @@ import (
 
 func toolsDir() string {
 	d := filepath.Join(appDir, "tools")
+	if cfg.KIOrdner != "" {
+		d = cfg.KIOrdner
+	}
 	_ = os.MkdirAll(d, 0o755)
 	return d
 }

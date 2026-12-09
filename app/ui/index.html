@@ -317,6 +317,7 @@ const MODI = {
   text:  {name:"Text",  icon:"📝", ph:"Was soll ich schreiben? z.B. YouTube-Script über Vulkane, 3 Minuten"},
   status:{name:"Status", icon:"🔧", ph:""},
   setup: {name:"Einrichtung", icon:"⬇️", ph:""},
+  umzug: {name:"Speicherort", icon:"💾", ph:""},
 };
 const TIPPS = [
   {modus:"video", titel:"🎬 Video", text:"5 krasse Fakten über Haie"},
@@ -510,7 +511,7 @@ async function senden(text, mod) {
 
   const anfrage = {art:mod, verlauf: ["chat","code","text"].includes(mod) ? kontext() : [{role:"user", content:text}],
     optionen: mod === "bild" ? {anzahl:opt.anzahl, hoch:opt.bildHoch, verbessern:opt.verbessern}
-             : {sekunden:opt.sekunden, hoch:opt.hoch, stil:opt.stil, sprache:opt.sprache, recherche:opt.recherche, komponente: mod === "setup" ? setupWas : ""},
+             : {sekunden:opt.sekunden, hoch:opt.hoch, stil:opt.stil, sprache:opt.sprache, recherche:opt.recherche, komponente: mod === "setup" ? setupWas : mod === "umzug" ? umzugArt : "", ziel: mod === "umzug" ? umzugZiel : ""},
     anhaenge: mitAnhaengen.map(a => ({name:a.name, text:a.text, speichern:a.speichern}))};
   try {
     const {id} = await api("/api/job", anfrage);
@@ -585,7 +586,7 @@ function aktualisieren(el, n) {
       else h = (sichtbar.length ? `<div class="mini-schritte">${schritteHtml(sichtbar, true)}</div>` : "") + `<div class="denkt"><i></i><i></i><i></i></div>`;
     }
     else {
-      const titel = {video:"Video wird erstellt", bild:"Bilder werden gemalt", status:"Prüfe alles", setup:"Richte deine KI ein"}[n.modus] || "Arbeite";
+      const titel = {video:"Video wird erstellt", bild:"Bilder werden gemalt", status:"Prüfe alles", setup:"Richte deine KI ein", umzug:"Ziehe um"}[n.modus] || "Arbeite";
       h = `<div class="fortschritt"><div class="ft"><span class="dreher"></span>${titel} …</div>${schritteHtml(n.log, true) || '<div class="schritt jetzt"><span class="z"></span>Starte …</div>'}</div>`;
     }
   } else if (n.status === "fehler") {
@@ -695,14 +696,23 @@ $("#lightbox").onclick = () => $("#lightbox").classList.remove("offen");
 document.addEventListener("keydown", e => { if (e.key === "Escape") { dialogZu(); $("#lightbox").classList.remove("offen"); } });
 
 async function einstellungen() {
-  let d, e, u;
-  try { [d, e, u] = await Promise.all([api("/api/einstellungen"), api("/api/einrichtung"), api("/api/update")]); } catch (x) { return toast(x.message); }
+  let d, e, u, o;
+  try { [d, e, u, o] = await Promise.all([api("/api/einstellungen"), api("/api/einrichtung"), api("/api/update"), api("/api/speicherorte")]); } catch (x) { return toast(x.message); }
+  const ortZeile = (art, titel, info) => `<div style="display:flex;gap:10px;align-items:center;padding:8px 0;font-size:14px;border-bottom:1px solid var(--linie)">
+      <span style="flex:1;min-width:0"><b>${titel}</b><span style="display:block;font-size:12.5px;color:var(--leise);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(o[art].pfad)}">${esc(o[art].pfad)}</span>
+      <span style="display:block;font-size:12px;color:var(--leise)">${info} · frei: ${gb(o[art].frei_gb)}${o[art].standard ? " · Standard" : ""}</span></span>
+      <button class="klein" data-ort-oeffnen="${art}">📂 Öffnen</button><button class="knopf" data-ort="${art}" style="padding:6px 12px;font-size:13px">Ändern …</button></div>`;
   const c = d.config;
   const sel = (id, werte, wert) => `<select id="${id}">${werte.map(([v, t]) => `<option value="${esc(v)}" ${v === wert ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
   const k = Object.fromEntries(e.komponenten.map(x => [x.id, x]));
   const hw = e.hardware;
   dialog(`<h2><span>Einstellungen</span><button class="ikonknopf" onclick="dialogZu()">✕</button></h2><div class="rumpf">
     <p style="font-size:13.5px;color:var(--leise);margin:4px 0 0">MyAI läuft komplett auf deinem PC – ohne fremde KI-Dienste, ohne Keys, ohne Limit.</p>
+    <div class="gruppe"><h3>Speicherorte</h3>
+      ${ortZeile("ausgabe", "📁 Deine Dateien (Videos, Bilder, Code)", "Hier landet alles, was die KI für dich macht")}
+      ${ortZeile("ki", "🧠 Die KI (Modelle)", "Belegt " + gb(o.ki.groesse_gb))}
+      <p style="font-size:12.5px;color:var(--leise);margin:6px 0 0">Tipp: Die KI braucht 5–9 GB. Wenn C: knapp ist, leg sie auf eine andere Festplatte.</p>
+    </div>
     <div class="gruppe"><h3>Deine KI</h3>
       ${e.komponenten.map(x => `<div style="display:flex;gap:10px;align-items:center;padding:6px 0;font-size:14px"><span style="width:22px">${x.bereit ? "✅" : "⬜"}</span><span style="flex:1"><b>${esc(x.name)}</b><span style="display:block;font-size:12.5px;color:var(--leise)">${esc(x.beschreibung)}</span></span>${x.bereit ? "" : `<span style="font-size:12px;color:var(--leise)">${esc(x.groesse)}</span>`}</div>`).join("")}
       <p style="font-size:12.5px;color:var(--leise);margin:6px 0">Dein PC: ${Math.round(hw.ram_gb)} GB Arbeitsspeicher · ${esc((hw.gpus || []).join(", ") || "keine Grafikkarte erkannt")}</p>
@@ -739,6 +749,8 @@ async function einstellungen() {
   $("#eTempo").oninput = x => $("#eTempoW").textContent = (x.target.value >= 0 ? "+" : "") + x.target.value + "%";
   $("#eMusik").oninput = x => $("#eMusikW").textContent = x.target.value + "%";
   $("#eSetup").onclick = () => einrichtungStarten("alle");
+  document.querySelectorAll("[data-ort]").forEach(b => b.onclick = () => speicherortWaehlen(b.dataset.ort, einstellungen));
+  document.querySelectorAll("[data-ort-oeffnen]").forEach(b => b.onclick = () => oeffnen(b.dataset.ortOeffnen === "ki" ? "ki" : "ausgabe"));
   $("#eVerkn").onclick = () => api("/api/verknuepfung", {}).then(() => toast("Desktop-Symbol erstellt ✓"), x => toast(x.message));
   if ($("#eUpdate")) $("#eUpdate").onclick = updateJetzt;
   if ($("#eUpdPruef")) $("#eUpdPruef").onclick = async () => { await api("/api/update?neu=1"); einstellungen(); };
@@ -824,7 +836,29 @@ async function gedaechtnis(tab) {
   }
 }
 
-let setupWas = "alle";
+let setupWas = "alle", umzugArt = "", umzugZiel = "";
+const ORT_NAME = {ki:"die KI", ausgabe:"deine Dateien"};
+const gb = x => (x >= 10 ? Math.round(x) : Math.round(x * 10) / 10).toLocaleString("de-CH") + " GB";
+
+// Speicherort wählen (Windows-Ordnerdialog) und auf Wunsch alles umziehen
+async function speicherortWaehlen(art, nachher) {
+  if (laeuft) return toast("Warte kurz, bis die KI fertig ist");
+  let r; try { r = await api("/api/ordner/waehlen", {art}); } catch (x) { return toast(x.message); }
+  if (r.abgebrochen) return;
+  const s = await api("/api/speicherorte"); const alt = s[art];
+  if (alt.pfad.toLowerCase() === r.pfad.toLowerCase()) return toast("Das ist schon der aktuelle Ort");
+  const hatDaten = art === "ki" ? alt.groesse_gb > 0.05 : true;
+  const nurSetzen = async () => { try { await api("/api/speicherorte", {art, pfad:r.pfad}); dialogZu(); toast("💾 Neuer Speicherort gespeichert ✓"); nachher && nachher(); } catch (x) { toast(x.message); } };
+  if (!hatDaten) return nurSetzen();
+  dialog(`<h2><span>💾 Neuer Speicherort</span><button class="ikonknopf" onclick="dialogZu()">✕</button></h2><div class="rumpf">
+    <p style="margin:6px 0">Neuer Ort für ${ORT_NAME[art]}:</p><p><code>${esc(r.pfad)}</code> <span style="color:var(--leise);font-size:13px">(frei: ${gb(r.frei_gb)})</span></p>
+    <p style="font-size:14px">${art === "ki"
+      ? `Die KI ist schon <b>${gb(alt.groesse_gb)}</b> gross. Soll sie dorthin <b>verschoben</b> werden? Sonst muss sie am neuen Ort neu heruntergeladen werden.`
+      : "Sollen deine bisherigen Videos, Bilder und Dateien auch dorthin verschoben werden?"}</p></div>
+    <div class="knoepfe"><button class="knopf" id="oNur">${art === "ki" ? "Nicht verschieben (neu laden)" : "Nur neue Dateien dort"}</button><button class="knopf primaer" id="oAlles">Alles verschieben</button></div>`);
+  $("#oNur").onclick = nurSetzen;
+  $("#oAlles").onclick = () => { dialogZu(); umzugArt = art; umzugZiel = r.pfad; senden(`Verschiebe ${ORT_NAME[art]} nach ${r.pfad}`, "umzug"); };
+}
 const SETUP_TEXT = {alle:"Richte meine eigene KI auf meinem PC ein.", gehirn:"Richte das Gehirn ein.", stimme:"Richte die Stimme ein.", bilder:"Richte die Bild-KI ein.", schnitt:"Richte den Videoschnitt ein."};
 function einrichtungStarten(was) {
   if (laeuft) return toast("Warte kurz, bis die KI fertig ist");
@@ -839,13 +873,18 @@ async function willkommen() {
   const fehlt = e.komponenten.filter(k => !k.bereit);
   if (!fehlt.length) return;
   const hw = e.hardware;
+  let ort = null; try { ort = (await api("/api/speicherorte")).ki; } catch {}
   dialog(`<h2><span>👋 Willkommen bei MyAI</span></h2><div class="rumpf">
     <p style="font-size:14.5px;margin:6px 0 12px">Deine KI läuft <b>komplett auf deinem PC</b> – ohne fremde KI-Dienste, ohne Keys und ohne Limit. Dafür lädt sie einmalig ihre Teile herunter:</p>
     ${e.komponenten.map(k => `<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--linie);font-size:14px"><span style="width:22px">${k.bereit ? "✅" : "⬇️"}</span><span style="flex:1"><b>${esc(k.name)}</b>${k.noetig ? "" : ' <span style="color:var(--leise);font-weight:400">(optional)</span>'}<span style="display:block;font-size:12.5px;color:var(--leise)">${esc(k.beschreibung)}</span></span><span style="font-size:12.5px;color:var(--leise)">${k.bereit ? "bereit" : esc(k.groesse)}</span></div>`).join("")}
     <p style="font-size:12.5px;color:var(--leise);margin:10px 0 0">Dein PC: ${Math.round(hw.ram_gb)} GB Arbeitsspeicher · ${esc((hw.gpus || []).join(", ") || "keine Grafikkarte erkannt")}${hw.grafikkarte ? "" : " – Bilder werden mit dem Prozessor gemalt (langsamer)"}.
-    Das dauert je nach Internet 5–30 Minuten. Du kannst währenddessen weiterlesen, die App zeigt den Fortschritt.</p></div>
+    Das dauert je nach Internet 5–30 Minuten. Du kannst währenddessen weiterlesen, die App zeigt den Fortschritt.</p>
+    ${ort ? `<div style="display:flex;gap:10px;align-items:center;margin-top:12px;padding:10px 12px;border:1px solid var(--linie);border-radius:12px;font-size:13.5px">
+      <span>💾</span><span style="flex:1;min-width:0">Speicherort der KI<span style="display:block;color:var(--leise);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(ort.pfad)} · frei: ${gb(ort.frei_gb)}</span></span>
+      <button class="klein" id="wOrt">Ändern …</button></div>` : ""}</div>
     <div class="knoepfe"><button class="knopf" onclick="dialogZu()">Später</button><button class="knopf primaer" id="wJetzt">⬇️ Jetzt einrichten</button></div>`);
   $("#wJetzt").onclick = () => einrichtungStarten("alle");
+  if ($("#wOrt")) $("#wOrt").onclick = () => speicherortWaehlen("ki", willkommen);
 }
 
 // Update-Hinweis
