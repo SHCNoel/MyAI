@@ -718,6 +718,57 @@ func router() http.Handler {
 		}
 		jsonAntwort(w, speicherorte())
 	})
+	mux.HandleFunc("/api/ordner/liste", func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Query().Get("p")
+		if p == "" {
+			jsonAntwort(w, map[string]any{"laufwerke": laufwerke(), "home": filepath.Dir(installOrdnerOderApp())})
+			return
+		}
+		o, err := unterordner(p)
+		if err != nil {
+			http.Error(w, "Ordner nicht lesbar", 400)
+			return
+		}
+		eltern := filepath.Dir(p)
+		if eltern == p {
+			eltern = ""
+		}
+		type eintrag struct {
+			Name string `json:"name"`
+			Pfad string `json:"pfad"`
+		}
+		liste := []eintrag{}
+		for _, n := range o {
+			liste = append(liste, eintrag{n, filepath.Join(p, n)})
+		}
+		jsonAntwort(w, map[string]any{"pfad": p, "ordner": liste, "eltern": eltern, "frei_gb": freierPlatzGB(p)})
+	})
+	mux.HandleFunc("/api/ordner/ziel", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ Art, Pfad string }
+		_ = jsonLesen(r, &a)
+		p := filepath.Clean(a.Pfad)
+		if a.Art == "ki" && !strings.EqualFold(filepath.Base(p), "MyAI-KI") && !strings.EqualFold(p, filepath.Clean(toolsDir())) {
+			if e, _ := os.ReadDir(p); len(e) > 0 { // nie direkt in einen vollen Ordner – eigener Unterordner
+				p = filepath.Join(p, "MyAI-KI")
+			}
+		}
+		jsonAntwort(w, map[string]any{"pfad": p, "frei_gb": freierPlatzGB(p)})
+	})
+	mux.HandleFunc("/api/ordner/neu", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ Pfad, Name string }
+		_ = jsonLesen(r, &a)
+		n := strings.TrimSpace(a.Name)
+		if n == "" || strings.ContainsAny(n, `\/:*?"<>|`) {
+			http.Error(w, "ungültiger Name", 400)
+			return
+		}
+		p := filepath.Join(a.Pfad, n)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		jsonAntwort(w, map[string]string{"pfad": p})
+	})
 	mux.HandleFunc("/api/ordner/waehlen", func(w http.ResponseWriter, r *http.Request) {
 		var a struct{ Art string }
 		_ = jsonLesen(r, &a)

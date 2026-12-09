@@ -196,6 +196,10 @@ textarea.gross{width:100%;min-height:110px;padding:9px 11px;border-radius:10px;b
 .leser p{margin:0 0 12px}.leser h3{font-family:var(--serif);margin:16px 0 6px}
 .quelle-info{color:var(--leise);font-size:12.5px}
 #updateBanner{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:var(--karte);border:1px solid var(--akzent);border-radius:12px;padding:8px 10px 8px 16px;box-shadow:var(--schatten);z-index:35;font-size:14px;display:flex;align-items:center}
+.ordner-liste{max-height:46vh;overflow:auto;border:1px solid var(--linie);border-radius:12px;padding:4px}
+.ordner-z{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:8px 10px;border-radius:8px;font-size:14px}
+.ordner-z:hover{background:rgba(127,127,127,.12)}
+.ordner-z span{margin-left:auto;color:var(--leise);font-size:12.5px}
 .ziehen{position:fixed;inset:0;background:color-mix(in srgb,var(--akzent) 12%,transparent);border:3px dashed var(--akzent);display:none;align-items:center;justify-content:center;font:600 22px var(--serif);z-index:50;pointer-events:none}
 .ziehen.da{display:flex}
 
@@ -841,11 +845,53 @@ let setupWas = "alle", umzugArt = "", umzugZiel = "";
 const ORT_NAME = {ki:"die KI", ausgabe:"deine Dateien"};
 const gb = x => (x >= 10 ? Math.round(x) : Math.round(x * 10) / 10).toLocaleString("de-CH") + " GB";
 
-// Speicherort wählen (Windows-Ordnerdialog) und auf Wunsch alles umziehen
+// Eingebaute Ordnerwahl: Laufwerke + Ordner durchklicken
+function ordnerBrowser(titel, start) {
+  return new Promise(fertig => {
+    let akt = start || "";
+    const zeigen = async () => {
+      let inhalt, kopf;
+      try {
+        if (!akt) {
+          const l = await api("/api/ordner/liste");
+          kopf = "Laufwerk wählen";
+          inhalt = l.laufwerke.map(x => `<button class="ordner-z" data-p="${esc(x.pfad)}">💽 <b>${esc(x.name)}</b><span>${gb(x.frei_gb)} frei</span></button>`).join("") || '<div class="leerbox">Keine Laufwerke gefunden</div>';
+        } else {
+          const l = await api("/api/ordner/liste?p=" + encodeURIComponent(akt));
+          kopf = `<span style="color:var(--leise)">📂</span> ${esc(l.pfad)} <span style="color:var(--leise);font-weight:400;font-size:12.5px">· ${gb(l.frei_gb)} frei</span>`;
+          inhalt = `<button class="ordner-z" data-p="${esc(l.eltern)}">⬆️ <b>${l.eltern ? "Zurück" : "Laufwerke"}</b></button>` +
+            (l.ordner || []).map(o => `<button class="ordner-z" data-p="${esc(o.pfad)}">📁 ${esc(o.name)}</button>`).join("");
+        }
+      } catch (x) { toast(x.message); akt = ""; return zeigen(); }
+      dialog(`<h2><span>${esc(titel)}</span><button class="ikonknopf" id="obZu">✕</button></h2>
+        <div class="rumpf"><div style="font-weight:600;font-size:14px;margin:4px 0 8px;word-break:break-all">${kopf}</div>
+        <div class="ordner-liste">${inhalt}</div></div>
+        <div class="knoepfe">${akt ? '<button class="klein" id="obNeu">➕ Neuer Ordner</button>' : ""}<button class="klein" id="obWin">Windows-Dialog</button>
+          <button class="knopf" id="obAbbr">Abbrechen</button>${akt ? '<button class="knopf primaer" id="obOk">Diesen Ordner wählen</button>' : ""}</div>`);
+      document.querySelectorAll(".ordner-z").forEach(b => b.onclick = () => { akt = b.dataset.p; zeigen(); });
+      const abbr = () => { dialogZu(); fertig(null); };
+      $("#obZu").onclick = abbr; $("#obAbbr").onclick = abbr;
+      if ($("#obOk")) $("#obOk").onclick = () => fertig(akt);
+      if ($("#obNeu")) $("#obNeu").onclick = async () => {
+        const n = prompt("Name des neuen Ordners:", "MyAI"); if (!n) return;
+        try { akt = (await api("/api/ordner/neu", {pfad:akt, name:n})).pfad; zeigen(); } catch (x) { toast(x.message); }
+      };
+      $("#obWin").onclick = async () => {
+        toast("Windows-Dialog wird geöffnet …");
+        try { const r = await api("/api/ordner/waehlen", {art:"ausgabe"}); if (r.pfad) fertig(r.pfad); } catch (x) { toast(x.message); }
+      };
+    };
+    zeigen();
+  });
+}
+
+// Speicherort wählen und auf Wunsch alles umziehen
 async function speicherortWaehlen(art, nachher) {
   if (laeuft) return toast("Warte kurz, bis die KI fertig ist");
-  let r; try { r = await api("/api/ordner/waehlen", {art}); } catch (x) { return toast(x.message); }
-  if (r.abgebrochen) return;
+  const s0 = await api("/api/speicherorte");
+  const gewaehlt = await ordnerBrowser(art === "ki" ? "Wo soll die KI gespeichert werden? (5–9 GB)" : "Wo sollen deine Dateien landen?", s0[art].pfad);
+  if (!gewaehlt) return nachher && nachher();
+  let r; try { r = await api("/api/ordner/ziel", {art, pfad:gewaehlt}); } catch (x) { return toast(x.message); }
   const s = await api("/api/speicherorte"); const alt = s[art];
   if (alt.pfad.toLowerCase() === r.pfad.toLowerCase()) return toast("Das ist schon der aktuelle Ort");
   const hatDaten = art === "ki" ? alt.groesse_gb > 0.05 : true;

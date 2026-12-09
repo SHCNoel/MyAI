@@ -28,6 +28,31 @@ func arbeitsspeicherGB() float64 {
 	return float64(m.Total) / (1 << 30)
 }
 
+func keinKonsolenFenster(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
+}
+
+func laufwerke() []Laufwerk {
+	var r []Laufwerk
+	maske, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetLogicalDrives").Call()
+	for i := 0; i < 26; i++ {
+		if maske&(1<<i) == 0 {
+			continue
+		}
+		p := string(rune('A'+i)) + `:\`
+		typ, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetDriveTypeW").Call(uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(p))))
+		if typ != 2 && typ != 3 { // nur Festplatten und USB-Laufwerke
+			continue
+		}
+		frei := freierPlatzGB(p)
+		if frei <= 0 {
+			continue
+		}
+		r = append(r, Laufwerk{p, p[:2], frei})
+	}
+	return r
+}
+
 func freierPlatzGB(pfad string) float64 {
 	for pfad != "" && !existiert(pfad) {
 		neu := filepath.Dir(pfad)

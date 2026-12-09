@@ -22,6 +22,10 @@ func arbeitsspeicherGB() float64 { return 16 }
 
 func imBrowserOeffnen(u string) { ordnerOeffnen(u) }
 
+func keinKonsolenFenster(cmd *exec.Cmd) {}
+
+func laufwerke() []Laufwerk { return []Laufwerk{{"/", "/", freierPlatzGB("/")}} }
+
 func freierPlatzGB(pfad string) float64 {
 	for pfad != "" && !existiert(pfad) {
 		pfad = filepath.Dir(pfad)

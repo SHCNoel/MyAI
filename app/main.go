@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const VERSION = "v10"
+const VERSION = "v11"
 
 func main() {
 	if len(os.Args) >= 3 && os.Args[1] == "--selbsttest" {

@@ -56,12 +56,35 @@ $d.SelectedPath = ` + q(start) + `
 $o = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false}
 if ($d.ShowDialog($o) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }`
 	cmd := exec.Command("powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", skript)
-	versteckeFenster(cmd)
+	keinKonsolenFenster(cmd) // nur die Konsole verstecken – der Dialog selbst muss sichtbar sein!
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("Ordner-Dialog: %v", err)
 	}
 	return strings.TrimSpace(strings.TrimPrefix(string(out), "\ufeff")), nil
+}
+
+type Laufwerk struct {
+	Pfad   string  `json:"pfad"`
+	Name   string  `json:"name"`
+	FreiGB float64 `json:"frei_gb"`
+}
+
+// unterordner listet Ordner für die eingebaute Ordnerwahl.
+func unterordner(p string) ([]string, error) {
+	e, err := os.ReadDir(p)
+	if err != nil {
+		return nil, err
+	}
+	var r []string
+	for _, x := range e {
+		n := x.Name()
+		if x.IsDir() && !strings.HasPrefix(n, ".") && !strings.HasPrefix(n, "$") &&
+			!strings.EqualFold(n, "System Volume Information") && !strings.EqualFold(n, "Windows") && !strings.EqualFold(n, "Recovery") {
+			r = append(r, n)
+		}
+	}
+	return r, nil
 }
 
 // ordnerPruefen stellt sicher, dass man dort schreiben kann.

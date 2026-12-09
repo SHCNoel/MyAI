@@ -219,6 +219,13 @@ func fehlerLoggenIn(dir, s string) {
 	}
 }
 
+func installOrdnerOderApp() string {
+	if os.Getenv("LOCALAPPDATA") != "" {
+		return installOrdner()
+	}
+	return appDir
+}
+
 func installOrdner() string {
 	return filepath.Join(os.Getenv("LOCALAPPDATA"), "KI-Studio")
 }
