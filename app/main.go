@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const VERSION = "v8"
+const VERSION = "v9"
 
 func main() {
 	if len(os.Args) >= 3 && os.Args[1] == "--selbsttest" {
@@ -42,6 +42,11 @@ func main() {
 		}
 	}()
 
+	// Läuft die App schon? Dann nur ein weiteres Fenster dazu öffnen.
+	if adr := laufendeAdresse(appDir); adr != "" && os.Getenv("KISTUDIO_NUR_SERVER") == "" {
+		appFensterOeffnen(adr)
+		return
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		fehlerLoggen("Server-Start: " + err.Error())
@@ -66,6 +71,8 @@ func main() {
 		fmt.Println(adresse)
 		select {}
 	}
+	_ = os.WriteFile(filepath.Join(appDir, ".laeuft"), []byte(adresse), 0o644)
+	defer os.Remove(filepath.Join(appDir, ".laeuft"))
 	appFensterOeffnen(adresse)
 }
 

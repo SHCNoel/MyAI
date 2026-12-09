@@ -178,6 +178,39 @@ func altesAufraeumen() {
 	}
 }
 
+// laufendeAdresse liest, ob in diesem App-Ordner schon eine Instanz läuft.
+func laufendeAdresse(dir string) string {
+	d, err := os.ReadFile(filepath.Join(dir, ".laeuft"))
+	if err != nil {
+		return ""
+	}
+	adr := strings.TrimSpace(string(d))
+	if a, err := httpAnfrage("GET", adr+"api/ping", nil, nil, 2*time.Second); err == nil && a.Status == 200 {
+		return adr
+	}
+	return ""
+}
+
+func laufendeBeenden(dir string) {
+	adr := laufendeAdresse(dir)
+	if adr == "" {
+		return
+	}
+	_, _ = httpAnfrage("POST", adr+"api/beenden", nil, map[string]bool{"ok": true}, 3*time.Second)
+	for i := 0; i < 20 && laufendeAdresse(dir) != ""; i++ {
+		time.Sleep(300 * time.Millisecond)
+	}
+	time.Sleep(1200 * time.Millisecond)
+}
+
+func fehlerLoggenIn(dir, s string) {
+	f, err := os.OpenFile(filepath.Join(dir, "fehler.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err == nil {
+		fmt.Fprintf(f, "%s  %s\n", time.Now().Format(time.RFC3339), s)
+		f.Close()
+	}
+}
+
 func installOrdner() string {
 	return filepath.Join(os.Getenv("LOCALAPPDATA"), "KI-Studio")
 }
@@ -205,12 +238,18 @@ func selbstInstallieren() bool {
 			return true
 		}
 	}
+	laufendeBeenden(ziel) // alte Version schliessen, damit sie ersetzt werden kann
 	if err := kopiere(exe, zielExe+".tmp"); err != nil {
 		return false
 	}
 	_ = os.Remove(zielExe)
 	if err := os.Rename(zielExe+".tmp", zielExe); err != nil {
-		return false
+		// Datei noch gesperrt: laufende .exe umbenennen (erlaubt Windows) und neue an ihren Platz
+		_ = os.Rename(zielExe, fmt.Sprintf("%s.alt-%d", zielExe, time.Now().Unix()))
+		if err := os.Rename(zielExe+".tmp", zielExe); err != nil {
+			fehlerLoggenIn(ziel, "Installation fehlgeschlagen: "+err.Error())
+			return false
+		}
 	}
 	_ = os.WriteFile(filepath.Join(ziel, ".version"), []byte(VERSION), 0o644)
 	// Daten der alten Version mitnehmen

@@ -355,6 +355,15 @@ func router() http.Handler {
 		jsonAntwort(w, map[string]any{"ok": true, "version": VERSION})
 	})
 
+	mux.HandleFunc("/api/beenden", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(204)
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			ollamaStoppen()
+			_ = os.Remove(filepath.Join(appDir, ".laeuft"))
+			os.Exit(0)
+		}()
+	})
 	mux.HandleFunc("/api/tschuess", func(w http.ResponseWriter, r *http.Request) {
 		pingMu.Lock()
 		tschuessUm = time.Now()

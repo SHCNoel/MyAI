@@ -246,6 +246,7 @@ input[type=range]{width:100%;accent-color:var(--akzent)}
     <div class="liste-titel">Verlauf</div>
     <nav id="verlauf"></nav>
     <div class="fuss">
+      <div id="versionInfo" style="font-size:11.5px;color:var(--leise);padding:2px 10px 6px"></div>
       <button data-aktion="gedaechtnis"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.5 2a3.5 3.5 0 0 0-3.4 4.3A3.5 3.5 0 0 0 4 12a3.5 3.5 0 0 0 2 6.3A3.5 3.5 0 0 0 12 20V4.5A2.5 2.5 0 0 0 9.5 2zM14.5 2a3.5 3.5 0 0 1 3.4 4.3A3.5 3.5 0 0 1 20 12a3.5 3.5 0 0 1-2 6.3A3.5 3.5 0 0 1 12 20"/></svg>Gedächtnis &amp; Wissen</button>
       <button data-aktion="dateien"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Meine Dateien</button>
       <button data-aktion="status"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Status &amp; Test</button>
@@ -949,7 +950,7 @@ $("#tipps").innerHTML = TIPPS.map((t, i) => `<button class="tipp" data-i="${i}">
 document.querySelectorAll(".tipp").forEach(b => b.onclick = () => { const t = TIPPS[b.dataset.i]; setzeModus(t.modus); feld.value = t.text; feldGroesse(); feld.focus(); });
 
 // Lebenszeichen an die App, damit sie sich beendet, wenn das Fenster zu ist
-const ping = () => fetch("/api/ping").catch(() => {});
+const ping = () => fetch("/api/ping").then(r => r.json()).then(d => { $("#versionInfo").textContent = "MyAI " + d.version; }).catch(() => {});
 ping(); setInterval(ping, 15000);
 document.addEventListener("visibilitychange", ping);
 window.addEventListener("pagehide", () => navigator.sendBeacon("/api/tschuess"));
